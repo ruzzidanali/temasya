@@ -1,0 +1,352 @@
+import * as THREE from "three";
+import { sound } from "../audio";
+import { nation } from "../nations";
+import * as P from "../physics";
+import { fieldMarks } from "../rivals";
+import { between } from "../rng";
+import { Runner, TOP_SPEED } from "../running";
+import { best, formatMark, rank } from "../scoring";
+import type { Action, ResultRow } from "../types";
+import { Athlete, CARRY, DRAW_BACK, POSES, STAND } from "./athlete";
+import { floor2, withPlayerFirst, type EventControl, type Setup } from "./control";
+import { JAVELIN, JUMP } from "./layout";
+
+const ROUNDS = 3;
+type Phase = "ready" | "run" | "hold" | "flight" | "landed" | "foul" | "table" | "over";
+
+/** Shared by the long jump and javelin: run up, hold for an angle, release before a line. */
+abstract class RunUpEvent implements EventControl {
+  protected phase: Phase = "ready";
+  protected t = 0;
+  protected angle = 0;
+  protected runner = new Runner();
+  protected player: Athlete;
+  protected marks: (number | null)[] = [];
+  protected wind = 0;
+  private rivals: (number | null)[][];
+  private rows: ResultRow[] = [];
+  private sent = false;
+
+  protected abstract readonly id: "longjump" | "javelin";
+  protected abstract readonly title: string;
+  protected abstract readonly start: number;
+  protected abstract readonly line: number;
+  protected abstract readonly z: number;
+  protected abstract readonly rate: number;
+  protected abstract readonly maxAngle: number;
+  protected abstract readonly sweet: [number, number];
+  protected abstract readonly verb: string;
+
+  constructor(protected s: Setup, event: "longjump" | "javelin") {
+    this.player = new Athlete(nation(s.field[0]), s.rng);
+    s.stage.scene.add(this.player.root);
+    this.rivals = fieldMarks(s.rng, event, s.field.length - 1, ROUNDS, s.difficulty);
+  }
+
+  private tries() { return this.marks.map((m) => formatMark(this.id, m).replace("No mark", "Foul")); }
+
+  protected get x() { return this.start + this.runner.x; }
+
+  protected abstract launch(): void;
+  /** Returns the unrounded distance once the flight ends. */
+  protected abstract fly(dt: number): number | null;
+  protected abstract runCamera(): void;
+  protected abstract onRound(): void;
+  protected abstract show(dt: number): void;
+
+  protected round() {
+    const { stage, hud, rng } = this.s;
+    this.phase = "ready";
+    this.t = 0;
+    this.angle = 0;
+    this.runner = new Runner();
+    this.wind = this.id === "javelin" ? Math.round(between(rng, -2, 2) * 10) / 10 : 0;
+    stage.wind = this.wind;
+    stage.excitement = 0.18;
+    this.player.airborne = false;
+    this.player.root.position.set(this.start, 0, this.z);
+    this.player.to(STAND, 1, Infinity);
+    this.onRound();
+    this.runCamera();
+    stage.ease = 5;
+    stage.cut();
+    stage.stadium.setBoard(this.title, formatMark(this.id, best(this.id, this.marks)).replace("No mark", "0.00 m"));
+    hud({
+      phase: "ready", call: `Attempt ${this.marks.length + 1} of ${ROUNDS}`, note: "Alternate left and right to start running",
+      speed: 0, angle: null, sweet: this.sweet, toLine: this.line - this.start, wind: this.id === "javelin" ? this.wind : null,
+      tries: this.tries(), triesTotal: ROUNDS, standings: null, clock: null,
+    }, true);
+  }
+
+  input(action: Action, down: boolean) {
+    if (action === "action") {
+      if (down && this.phase === "run") { this.phase = "hold"; this.angle = 0; }
+      else if (!down && this.phase === "hold") this.release();
+      else if (down && this.phase === "table" && this.t > 0.5) this.t = 99;
+      return;
+    }
+    if (!down || (action !== "left" && action !== "right")) return;
+    if (this.phase === "ready") {
+      this.phase = "run";
+      this.s.hud({ phase: "live", call: "", note: "" }, true);
+    }
+    if (this.phase === "run") {
+      if (this.runner.step(action)) sound.step(); else sound.stumble();
+    }
+  }
+
+  private release() {
+    this.phase = "flight";
+    this.t = 0;
+    this.s.stage.excitement = 0.7;
+    this.s.hud({ phase: "flight", call: "", note: "", toLine: null, angle: this.angle }, true);
+    this.launch();
+  }
+
+  private foul(call: string, note: string) {
+    this.phase = "foul";
+    this.t = 0;
+    this.marks.push(null);
+    this.s.stage.excitement = 0.1;
+    sound.foul();
+    this.s.hud({ phase: "scored", call, note, angle: null, toLine: null, tries: this.tries() }, true);
+  }
+
+  private land(distance: number) {
+    const previous = best(this.id, this.marks);
+    const mark = Math.max(0, floor2(distance));
+    this.marks.push(mark);
+    this.phase = "landed";
+    this.t = 0;
+    const pb = previous === null || mark > previous;
+    const off = this.angle < this.sweet[0] ? "A higher angle would go further" : this.angle > this.sweet[1] ? "A lower angle would go further" : "Good angle";
+    this.s.stage.excitement = pb ? 1 : 0.5;
+    this.s.stage.stadium.setBoard(this.title, formatMark(this.id, mark));
+    if (pb) sound.good();
+    this.s.hud({ phase: "scored", call: formatMark(this.id, mark), note: `${off} (${Math.round(this.angle)}°)`, tries: this.tries() }, true);
+  }
+
+  private showTable() {
+    const n = this.marks.length;
+    this.phase = n >= ROUNDS ? "over" : "table";
+    this.t = 0;
+    const all = [best(this.id, this.marks), ...this.rivals.map((m) => best(this.id, m.slice(0, n)))];
+    this.rows = rank(this.id, withPlayerFirst(this.s.field, all));
+    this.s.hud({
+      phase: n >= ROUNDS ? "done" : "scored", call: "", note: "", standings: this.rows, angle: null,
+      tries: this.tries(),
+    }, true);
+  }
+
+  update(dt: number) {
+    this.t += dt;
+    const { stage, hud } = this.s;
+    if (this.phase === "run") this.runner.update(dt);
+    if (this.phase === "hold") {
+      this.runner.coast(dt);
+      this.angle = Math.min(this.maxAngle, this.angle + this.rate * dt);
+    }
+    if (this.phase === "run" || this.phase === "hold") {
+      const left = this.line - this.x;
+      if (left < 0) this.foul("Foul", `${this.verb} before the line`);
+      else {
+        this.runCamera();
+        stage.excitement = 0.2 + (this.runner.v / TOP_SPEED) * 0.35;
+        const note = this.phase === "hold" ? "Release" : left < 9 ? "Hold now" : "";
+        hud({ speed: this.runner.v / TOP_SPEED, toLine: left, angle: this.phase === "hold" ? this.angle : null, note });
+      }
+    } else if (this.phase === "foul") {
+      this.runner.v *= Math.exp(-dt * 1.6);
+      this.runner.x += this.runner.v * dt;
+    } else if (this.phase === "flight") {
+      const d = this.fly(dt);
+      if (d !== null) this.land(d);
+    }
+    this.show(dt);
+    stage.shadowAt(this.player.root.position.x, this.z);
+
+    if ((this.phase === "landed" && this.t > 2.4) || (this.phase === "foul" && this.t > 2)) this.showTable();
+    else if (this.phase === "table" && this.t > 3.4) this.round();
+    else if (this.phase === "over" && this.t > 2.8 && !this.sent) {
+      this.sent = true;
+      this.s.done({ event: this.id, rows: this.rows });
+    }
+  }
+
+  dispose() { this.player.dispose(); }
+}
+
+export class LongJump extends RunUpEvent {
+  protected readonly id = "longjump";
+  protected readonly title = "Long jump";
+  protected readonly start = JUMP.start;
+  protected readonly line = JUMP.board;
+  protected readonly z = JUMP.z;
+  protected readonly rate = P.JUMP_ANGLE_RATE;
+  protected readonly maxAngle = P.JUMP_ANGLE_MAX;
+  protected readonly sweet = P.JUMP_SWEET;
+  protected readonly verb = "Jump";
+  private flight = P.jumpFlight(0, 0);
+  private from = 0;
+
+  constructor(s: Setup) {
+    super(s, "longjump");
+    s.stage.stadium.jump.visible = true;
+    this.round();
+  }
+
+  protected onRound() {}
+
+  protected launch() {
+    this.flight = P.jumpFlight(this.runner.v, this.angle);
+    this.from = this.x;
+    this.player.airborne = true;
+    sound.whoosh();
+  }
+
+  protected fly() {
+    return this.t >= this.flight.time ? this.from + this.flight.distance - this.line : null;
+  }
+
+  protected runCamera() {
+    const { stage } = this.s;
+    stage.camPos.set(this.x - 5.2, 2.5, this.z + 4.6);
+    stage.camLook.set(this.x + 5, 1, this.z - 0.4);
+    stage.fov = 50;
+  }
+
+  protected show(dt: number) {
+    const a = this.player, { stage } = this.s, f = this.flight;
+    if (this.phase === "flight") {
+      const t = Math.min(this.t, f.time), u = t / f.time;
+      a.root.position.set(this.from + f.vx * t - 0.5 * u, f.vy * t - 4.905 * t * t, this.z);
+      a.to(u < 0.22 ? POSES.takeoff : u < 0.58 ? POSES.hang : POSES.pike, dt, 13);
+      stage.ease = 5;
+      stage.camPos.set(JUMP.board + 4.6, 1.7, this.z + 7.6);
+      stage.camLook.set(a.root.position.x + 0.8, 1.1, this.z);
+      stage.fov = 44;
+    } else if (this.phase === "landed") {
+      if (this.t <= dt) {
+        stage.burst(new THREE.Vector3(this.from + f.distance, 0.05, this.z), ["#EBD3A0", "#DDBF83", "#F6E6BF"], 130, "sand");
+        sound.thud();
+      }
+      if (this.t < 1.1) { a.root.position.y += (-0.76 - a.root.position.y) * Math.min(1, dt * 12); a.to(POSES.sit, dt, 14); }
+      else { a.airborne = false; a.root.position.y = 0; a.to(stage.excitement === 1 ? POSES.cheer : STAND, dt, 9); }
+      stage.camPos.set(a.root.position.x + 2.6, 1.6, this.z + 5);
+      stage.camLook.set(a.root.position.x, 0.9, this.z);
+      stage.ease = 2;
+    } else if (this.phase !== "table" && this.phase !== "over") {
+      a.root.position.x = this.x;
+      if (this.phase === "ready") a.to(POSES.ready, dt, 6);
+      else a.run(this.runner.v, dt, 0.06 + 0.3 * Math.exp(-this.runner.x / 9));
+    }
+  }
+
+  dispose() { super.dispose(); this.s.stage.stadium.jump.visible = false; }
+}
+
+export class Javelin extends RunUpEvent {
+  protected readonly id = "javelin";
+  protected readonly title = "Javelin";
+  protected readonly start = JAVELIN.start;
+  protected readonly line = JAVELIN.line;
+  protected readonly z = JAVELIN.z;
+  protected readonly rate = P.JAVELIN_ANGLE_RATE;
+  protected readonly maxAngle = P.JAVELIN_ANGLE_MAX;
+  protected readonly sweet = P.JAVELIN_SWEET;
+  protected readonly verb = "Release";
+  private spear = makeJavelin();
+  private state: P.JavelinState = P.javelinLaunch(0, 0);
+  private from = 0;
+  private hand = new THREE.Vector3();
+  private old: THREE.Group[] = [];
+
+  constructor(s: Setup) {
+    super(s, "javelin");
+    s.stage.stadium.javelin.visible = true;
+    s.stage.scene.add(this.spear);
+    this.round();
+  }
+
+  protected onRound() {
+    if (this.marks.length) {
+      // Leave the last throw standing in the grass and take a fresh javelin
+      this.old.push(this.spear);
+      this.spear = makeJavelin();
+      this.s.stage.scene.add(this.spear);
+    }
+  }
+
+  protected launch() {
+    this.state = P.javelinLaunch(this.runner.v, this.angle);
+    this.from = this.x;
+    sound.whoosh();
+  }
+
+  protected fly(dt: number) {
+    const steps = Math.max(1, Math.ceil(dt * 120));
+    for (let i = 0; i < steps && this.state.y > 0; i++) this.state = P.javelinStep(this.state, this.wind, dt / steps);
+    return this.state.y <= 0 ? this.from + this.state.x - this.line : null;
+  }
+
+  protected runCamera() {
+    const { stage } = this.s;
+    stage.camPos.set(this.x - 6, 2.7, this.z + 2.9);
+    stage.camLook.set(this.x + 9, 2.1, this.z - 0.3);
+    stage.fov = 50;
+  }
+
+  protected show(dt: number) {
+    const a = this.player, { stage } = this.s, st = this.state;
+    const thrown = this.phase === "flight" || this.phase === "landed" || ((this.phase === "table" || this.phase === "over") && this.marks.at(-1) !== null);
+    if (thrown) {
+      this.spear.position.set(this.from + st.x, Math.max(st.y, 0), this.z);
+      this.spear.rotation.z = Math.atan2(st.vy, st.vx);
+      if (this.phase === "flight") {
+        a.to(POSES.javelinThrow, dt, this.t < 0.3 ? 24 : 6);
+        a.root.position.x = Math.min(this.line - 0.4, a.root.position.x + this.runner.v * dt * Math.exp(-this.t * 6));
+        if (this.t > 0.22) {
+          stage.camPos.set(this.from + st.x - 10, Math.max(2.4, st.y + 1.2), this.z + 5.5);
+          stage.camLook.copy(this.spear.position).add(new THREE.Vector3(3, 0, 0));
+          stage.ease = 6;
+          this.s.hud({ toLine: null, call: `${Math.max(0, this.from + st.x - this.line).toFixed(0)} m` });
+        }
+      } else if (this.phase === "landed") {
+        if (this.t <= dt) { sound.thud(); stage.burst(this.spear.position, ["#5B3F25", "#3F9A4B", "#7A5A35"], 30, "sand"); }
+        stage.camPos.set(this.from + st.x - 5, 1.6, this.z + 4.2);
+        stage.ease = 2.5;
+      }
+      return;
+    }
+    a.root.position.x = Math.min(this.x, this.line + 3);
+    if (this.phase === "ready") a.to({ ...POSES.ready, ...CARRY }, dt, 6);
+    else if (this.phase === "hold") a.run(this.runner.v, dt, 0, DRAW_BACK);
+    else a.run(this.runner.v, dt, 0.06, CARRY);
+    a.hand("R", this.hand);
+    this.spear.position.copy(this.hand);
+    const want = this.phase === "hold" ? THREE.MathUtils.degToRad(this.angle) : 0.12;
+    this.spear.rotation.z += (want - this.spear.rotation.z) * Math.min(1, dt * 14);
+  }
+
+  dispose() {
+    super.dispose();
+    [this.spear, ...this.old].forEach((s) => s.removeFromParent());
+    this.s.stage.stadium.javelin.visible = false;
+  }
+}
+
+function makeJavelin(): THREE.Group {
+  const g = new THREE.Group();
+  const add = (r0: number, r1: number, len: number, x: number, color: string) => {
+    const m = new THREE.Mesh(new THREE.CylinderGeometry(r0, r1, len, 8).rotateZ(-Math.PI / 2), new THREE.MeshStandardMaterial({ color, roughness: 0.35 }));
+    m.position.x = x;
+    m.castShadow = true;
+    g.add(m);
+  };
+  // The grip sits at the origin, so the javelin pivots in the hand
+  add(0.02, 0.026, 1.0, 0.55, "#F6B319");
+  add(0.001, 0.02, 0.3, 1.2, "#DDE1EC");
+  add(0.028, 0.028, 0.18, 0, "#1E1C52");
+  add(0.026, 0.008, 1.25, -0.68, "#D92B5E");
+  return g;
+}
