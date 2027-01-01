@@ -1,5 +1,6 @@
 "use client";
 
+import { flagUrl } from "@/game/flags";
 import { nation } from "@/game/nations";
 import { formatMark, type MedalRow } from "@/game/scoring";
 import type { EventId, ResultRow } from "@/game/types";
@@ -20,16 +21,10 @@ export function Button({ children, onClick, kind = "main", disabled }: {
   );
 }
 
-/** A country's kit as a small bib: singlet colour, with shorts colour and trim below. */
-export function Kit({ code }: { code: string }) {
-  const [top, shorts, trim] = nation(code).kit;
-  return (
-    <span aria-hidden className="inline-flex h-6 w-5 shrink-0 flex-col overflow-hidden ring-1 ring-indigo/25">
-      <span className="h-3.5" style={{ background: top }} />
-      <span className="h-[3px]" style={{ background: trim }} />
-      <span className="flex-1" style={{ background: shorts }} />
-    </span>
-  );
+export function Flag({ code }: { code: string }) {
+  // Drawn in code, so there is nothing for next/image to optimise
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src={flagUrl(code)} alt="" width={30} height={20} className="h-5 w-[30px] shrink-0 ring-1 ring-indigo/20" />;
 }
 
 const MEDAL = ["#f4b400", "#b9c0cf", "#c07a3e"];
@@ -50,7 +45,7 @@ export function Standings({ event, rows, player }: { event: EventId; rows: Resul
         <li key={r.code}
           className={`flex items-center gap-3 border-b border-indigo/12 px-3 py-[7px] last:border-0 ${r.code === player ? "bg-hibiscus text-white" : ""}`}>
           <Medal place={r.mark === null ? Math.max(3, i) : i} />
-          <Kit code={r.code} />
+          <Flag code={r.code} />
           <span className="flex-1 truncate font-semibold">{nation(r.code).name}</span>
           <span className="font-display font-extrabold tabular-nums">{formatMark(event, r.mark)}</span>
         </li>
@@ -76,7 +71,7 @@ export function MedalTable({ rows, player }: { rows: MedalRow[]; player: string 
         {rows.map((r) => (
           <tr key={r.code} className={`border-t border-indigo/12 ${r.code === player ? "bg-hibiscus text-white" : ""}`}>
             <td className="px-3 py-[7px]">
-              <span className="flex items-center gap-3"><Kit code={r.code} /><span className="truncate font-semibold">{nation(r.code).name}</span></span>
+              <span className="flex items-center gap-3"><Flag code={r.code} /><span className="truncate font-semibold">{nation(r.code).name}</span></span>
             </td>
             {[r.gold, r.silver, r.bronze].map((n, i) => (
               <td key={i} className={`text-center font-display font-extrabold tabular-nums ${n ? "" : "opacity-35"}`}>{n}</td>

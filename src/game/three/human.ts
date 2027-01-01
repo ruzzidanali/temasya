@@ -106,7 +106,7 @@ function prepare(scene: THREE.Object3D): Template {
   const keep: number[] = [], ix = geo.Body.index!;
   const wanted = (i: number) => {
     const x = Math.abs(bp.getX(i)), y = bp.getY(i);
-    return (x < Math.abs(sh.x) * 1.5 && y > marks.uKneeY.value + 0.05 && y < sh.y + 0.2) || y < marks.uAnkleY.value + 0.12 || y > top - 0.27;
+    return (x < Math.abs(sh.x) * 2.1 && y > marks.uKneeY.value + 0.05 && y < sh.y + 0.2) || y < marks.uAnkleY.value + 0.12 || y > top - 0.27;
   };
   for (let i = 0; i < ix.count; i += 3) {
     const [a, b, c] = [ix.getX(i), ix.getX(i + 1), ix.getX(i + 2)];
@@ -187,7 +187,7 @@ function makeShoes(body: THREE.BufferGeometry, bones: BoneInfo[], index: Record<
 /* Kit shader. `vRest` is the T-pose position, so cloth edges are smooth curves instead of polygon edges. */
 const REGIONS = /* glsl */ `
   varying vec3 vRest; varying vec3 vRestN;
-  uniform float uShoulderY, uShoulderX, uShoulderZ, uHipY, uKneeY, uAnkleY, uTopY, uHeadZ, uCap, uLong;
+  uniform float uShoulderY, uShoulderX, uShoulderZ, uHipY, uKneeY, uAnkleY, uTopY, uHeadZ, uCap, uLong, uTee;
   float waistY() { return uHipY + .105; }
   float hemY() { return mix(uHipY, uKneeY, uLong); }
   // Each returns metres inside the garment's edge, negative outside
@@ -198,7 +198,11 @@ const REGIONS = /* glsl */ `
     float side = uShoulderX * (.80 + .9 * smoothstep(.055, .165, drop));
     float front = smoothstep(-.03, .05, p.z - uShoulderZ);
     float neck = mix(uShoulderY + .012, uShoulderY - .035, front) + 17. * p.x * p.x;
-    return min(min(side - ax, neck - p.y), p.y - waistY() + .03);
+    float cut = min(min(side - ax, neck - p.y), p.y - waistY() + .03);
+    // Officials wear a polo shirt: closed collar and short sleeves
+    float collar = mix(uShoulderY + .05, uShoulderY + .01, front) + 9. * p.x * p.x;
+    float polo = min(min(uShoulderX * 1.95 - ax, collar - p.y), p.y - waistY() + .03);
+    return mix(cut, polo, uTee);
   }
   float sock(vec3 p) { return uAnkleY + .055 - p.y; }
   float hair(vec3 p) {
@@ -266,7 +270,7 @@ export class Human {
   private mats: THREE.Material[] = [];
   private bib: THREE.Texture;
 
-  constructor(build: Build, nation: Nation, rand: () => number) {
+  constructor(build: Build, nation: Nation, rand: () => number, official = false) {
     const t = (this.t = library![build]);
     this.group.quaternion.copy(TURN);
     this.bones = t.bones.map((b) => { const o = new THREE.Bone(); o.name = b.name; return o; });
@@ -311,7 +315,7 @@ export class Human {
     const hair = new THREE.Color(pick(HAIR));
     const style = rand(), cropped = style > (build === "men" ? 0.45 : 0.4), band = rand() > 0.6;
     const uniforms = {
-      ...t.marks, uCap: { value: cropped ? 1 : 0 }, uLong: { value: build === "men" ? 0.52 : 0.4 },
+      ...t.marks, uCap: { value: cropped ? 1 : 0 }, uLong: { value: official ? 0.84 : build === "men" ? 0.52 : 0.4 }, uTee: { value: official ? 1 : 0 },
     };
 
     const skin = new THREE.MeshStandardMaterial({ map: t.skin, normalMap: t.skinNormal, color: tone, roughness: 0.58 });
@@ -336,7 +340,7 @@ export class Human {
     const [top, bottom, trim] = nation.kit;
     patch(cloth, {
       ...uniforms, uTop: { value: new THREE.Color(top) }, uBottom: { value: new THREE.Color(bottom) }, uTrim: { value: new THREE.Color(trim) },
-      uHairCol: { value: hair }, uBand: { value: band ? 1 : 0 }, uBib: { value: this.bib },
+      uHairCol: { value: hair }, uBand: { value: band ? 1 : 0 }, uBib: { value: this.bib }, uShowBib: { value: official ? 0 : 1 },
     }, SHELL_VERTEX, `
       vec3 p = vRest;
       if (p.y > uTopY - .212) {
@@ -354,12 +358,12 @@ export class Human {
         } else {
           diffuseColor.rgb = a < .011 ? uTrim : uTop;
           vec2 uv = vec2((vRestN.z > 0. ? p.x : -p.x) / .18, (p.y - (uShoulderY - .165)) / .135) + .5;
-          if (abs(vRestN.z) > .3 && all(greaterThan(uv, vec2(0.))) && all(lessThan(uv, vec2(1.)))) diffuseColor.rgb = texture2D(uBib, uv).rgb;
+          if (uShowBib > .5 && abs(vRestN.z) > .3 && all(greaterThan(uv, vec2(0.))) && all(lessThan(uv, vec2(1.)))) diffuseColor.rgb = texture2D(uBib, uv).rgb;
         }
       } else {
         if (sock(p) < 0.) discard;
         diffuseColor.rgb = vec3(.92);
-      }`, "uniform vec3 uTop, uBottom, uTrim, uHairCol; uniform float uBand; uniform sampler2D uBib;\n");
+      }`, "uniform vec3 uTop, uBottom, uTrim, uHairCol; uniform float uBand, uShowBib; uniform sampler2D uBib;\n");
     add(t.shell, cloth, false);
 
     // White shoes would vanish against white socks, so fall back to the singlet colour

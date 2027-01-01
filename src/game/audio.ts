@@ -4,6 +4,8 @@ class Sound {
   private master!: GainNode;
   private crowd!: GainNode;
   private noise!: AudioBuffer;
+  private rain!: GainNode;
+  private rainOn = false;
   muted = false;
 
   /** Browsers only allow sound after a tap or key press, so call this from one. */
@@ -34,6 +36,16 @@ class Sound {
         src.start(0, Math.random() * 2);
       }
       this.crowd.connect(this.master);
+      this.rain = ctx.createGain();
+      this.rain.gain.value = 0;
+      const drops = ctx.createBufferSource(), high = ctx.createBiquadFilter();
+      drops.buffer = this.noise;
+      drops.loop = true;
+      high.type = "highpass";
+      high.frequency.value = 2600;
+      drops.connect(high).connect(this.rain).connect(this.master);
+      drops.start();
+      this.setRain(this.rainOn);
       this.setCrowd(0.1);
     } catch {
       this.ctx = null;
@@ -43,6 +55,11 @@ class Sound {
   setMuted(m: boolean) {
     this.muted = m;
     if (this.ctx) this.master.gain.setTargetAtTime(m ? 0 : 0.7, this.ctx.currentTime, 0.03);
+  }
+
+  setRain(on: boolean) {
+    this.rainOn = on;
+    if (this.ctx) this.rain.gain.setTargetAtTime(on ? 0.07 : 0, this.ctx.currentTime, 0.4);
   }
 
   setCrowd(level: number) {

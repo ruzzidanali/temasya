@@ -1,5 +1,6 @@
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
+import { NATIONS } from "../src/game/nations";
 import * as P from "../src/game/physics";
 import { archeryArrows, fieldMarks, sprintTimes } from "../src/game/rivals";
 import { makeRng } from "../src/game/rng";
@@ -156,5 +157,12 @@ describe("athlete motion file", () => {
       expect(y).toHaveLength(motion.frames);
       expect([...q, ...y].every(Number.isFinite)).toBe(true);
     }
+  });
+});
+
+describe("flags", () => {
+  it("has a flag for every nation", () => {
+    const source = readFileSync("src/game/flags.ts", "utf8");
+    for (const n of NATIONS) expect(source).toMatch(new RegExp(`^  ${n.code}[:(]`, "m"));
   });
 });

@@ -9,6 +9,7 @@ import type { Action, ResultRow } from "../types";
 import { Athlete, POSES, runPose } from "./athlete";
 import { withPlayerFirst, type EventControl, type Setup } from "./control";
 import { laneZ } from "./layout";
+import { Official } from "./officials";
 
 const PLAYER_LANE = 3;
 const TIME_LIMIT = 25;
@@ -27,6 +28,7 @@ export class Sprint implements EventControl {
   private dipBonus = 0;
   private mark: number | null = null;
   private reaction: number | null = null;
+  private starter: Official;
   private sent = false;
   private rows: ResultRow[] = [];
 
@@ -35,6 +37,7 @@ export class Sprint implements EventControl {
 
   constructor(private s: Setup) {
     s.stage.scene.add(this.marker);
+    this.starter = new Official(s.stage.scene, "starter", 0.6, -1.5, -Math.PI / 2 - 0.5, s.looks("starter"));
     this.athletes = s.field.map((c) => new Athlete(nation(c), s.looks(c), s.build));
     const others = [4, 2, 5, 1, 6, 0, 7];
     this.lanes = [PLAYER_LANE, ...others];
@@ -113,6 +116,8 @@ export class Sprint implements EventControl {
     const { stage, hud } = this.s;
     this.t += dt;
     const z = laneZ(PLAYER_LANE);
+    this.starter.update(dt);
+    if (this.phase === "run" && this.clock > 0.9) this.starter.rest();
     const low = this.phase === "marks" || this.phase === "set" || this.phase === "recall";
     this.marker.position.set(this.runner.x - (low ? 0.2 : 0.4), (low ? 1.35 : 2.2) + Math.sin(stage.time * 4) * 0.04, z);
     this.marker.rotation.y = stage.time * 2;
@@ -124,6 +129,7 @@ export class Sprint implements EventControl {
       if (this.phase === "recall" && this.t > 2) this.marks();
       else if (this.phase === "marks" && this.t > 2.1) {
         this.phase = "set";
+        this.starter.signal();
         this.t = 0;
         sound.beep();
         stage.excitement = 0.02;
@@ -195,5 +201,5 @@ export class Sprint implements EventControl {
     }
   }
 
-  dispose() { this.marker.removeFromParent(); this.athletes.forEach((a) => a.dispose()); }
+  dispose() { this.starter.dispose(); this.marker.removeFromParent(); this.athletes.forEach((a) => a.dispose()); }
 }

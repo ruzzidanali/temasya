@@ -2,7 +2,7 @@
 
 A 3D multi-sport games in the browser. Pick a country, compete in four events against seven AI nations, and climb the medal table.
 
-Events: 100 metres, long jump, javelin, archery.
+Events: 100 metres, long jump, javelin, archery. Compete by day, at sunset or under floodlights, with or without rain.
 
 Built with Next.js, TypeScript, Tailwind CSS, GSAP and three.js. There is no backend and there are no environment variables. The stadium, kits and audio are generated in code. The athletes' bodies and running clips are free models (see Credits).
 
@@ -34,6 +34,10 @@ Esc pauses.
 | `src/game/nations.ts` | Countries and kit colours |
 | `src/game/three/` | Stadium, athlete rig and poses, camera, and one controller for each event |
 | `src/game/three/human.ts` | The athletes: loads the models, applies poses, and draws kits, bibs, shoes and hair |
+| `src/game/three/ambience.ts` | Light and weather. Edit `PRESETS` to change how day, sunset and night look |
+| `src/game/three/interior.ts` | Locker room and tunnel |
+| `src/game/three/officials.ts` | Starter, judges and the podium flag raising |
+| `src/game/flags.ts` | National flags, drawn in code |
 | `public/models/` | Athlete models (full and phone versions) and running clips |
 | `src/components/` | Menus, HUD and touch controls |
 

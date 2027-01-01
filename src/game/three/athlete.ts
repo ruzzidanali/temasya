@@ -30,6 +30,9 @@ export const POSES = {
   bowDraw: pose({ outL: 1.55, elbowL: 0, outR: 1.62, elbowR: 2.45, thighR: 0 }),
   bowLoose: pose({ outL: 1.5, elbowL: 0, outR: 1.75, elbowR: 1.7 }),
   cheer: pose({ armR: 2.9, armL: 2.9, outR: -0.4, outL: -0.4, elbowR: 0.25, elbowL: 0.25, head: 0.15, lean: 0.08 }),
+  /** Starter: one arm straight up with the pistol. */
+  starter: pose({ armR: 3.0, outR: -0.05, elbowR: 0.05 }),
+  flagUp: pose({ armR: 2.9, outR: -0.1, elbowR: 0.15 }),
   wave: pose({ armR: 2.8, outR: -0.35, elbowR: 0.5, head: 0.05 }),
   spent: pose({ lean: -0.85, head: 0.2, armR: 1.0, armL: 1.0, elbowR: 0.35, elbowL: 0.35, thighR: 0.3, kneeR: -0.35, thighL: 0.3, kneeL: -0.35 }),
 } satisfies Record<string, Pose>;
@@ -115,7 +118,7 @@ export class Athlete {
   };
   private clock = Math.random() * 3;
 
-  constructor(public nation: Nation, rand: () => number, build: Build = "men") {
+  constructor(public nation: Nation, rand: () => number, build: Build = "men", official = false) {
     const g = geos();
     const mat = (c: string, r = 0.65) => new THREE.MeshStandardMaterial({ color: c, roughness: r });
     const skin = mat(SKIN[Math.floor(rand() * SKIN.length)], 0.55);
@@ -186,7 +189,7 @@ export class Athlete {
     if (humansReady()) {
       // Keep the joints to drive the model, and drop the simple body
       this.release(this.body);
-      this.human = new Human(build, nation, rand);
+      this.human = new Human(build, nation, rand, official);
       this.hands = this.human.grips;
       this.root.add(this.human.group);
     }
@@ -206,9 +209,10 @@ export class Athlete {
     this.clock += dt;
     const idle = target === STAND;
     if (g.idle !== idle && g.legs < 0.05) g.idle = idle;
+    // The idle clip stands very wide, so the legs only take part of it
     const want = idle && g.idle ? 1 : 0;
-    g.legs += (want - g.legs) * k;
-    g.arms += (want - g.arms) * k;
+    g.legs += (want * 0.35 - g.legs) * k;
+    g.arms += (want * 0.75 - g.arms) * k;
     if (g.idle) g.phase = this.clock * 2.5;
     g.lean *= 1 - k;
     this.apply();

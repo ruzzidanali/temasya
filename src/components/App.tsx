@@ -6,18 +6,20 @@ import { sound } from "@/game/audio";
 import { EVENTS, eventInfo } from "@/game/events";
 import { NATIONS, nation } from "@/game/nations";
 import { formatMark, medalTable } from "@/game/scoring";
+import type { Conditions, TimeOfDay } from "@/game/three/ambience";
 import type { Build } from "@/game/three/human";
 import type { Game } from "@/game/three/game";
 import type { Action, Difficulty, EventId, EventResult, Hud } from "@/game/types";
 import { HudView } from "./HudView";
 import { loadBests, loadGames, newGames, recordBest, saveGames, type Bests, type Games } from "./store";
-import { Button, MedalTable, Standings } from "./ui";
+import { Button, Flag, MedalTable, Standings } from "./ui";
 
 type Screen =
   | { at: "title" }
   | { at: "country" }
   | { at: "schedule" }
   | { at: "brief"; event: EventId }
+  | { at: "walkout"; event: EventId }
   | { at: "play"; event: EventId }
   | { at: "result"; result: EventResult; record: boolean }
   | { at: "closing" };
@@ -31,6 +33,9 @@ const LEVELS: { id: Difficulty; name: string; about: string }[] = [
   { id: "medium", name: "Continental", about: "Steady tapping wins medals" },
   { id: "hard", name: "World", about: "Near-record rivals, strong wind" },
 ];
+const TIMES: [TimeOfDay, string][] = [["day", "Day"], ["sunset", "Sunset"], ["night", "Night"]];
+/** The Games run through one day, so each event starts later than the last. */
+const ORDER: TimeOfDay[] = ["day", "sunset", "night", "night"];
 const ORDINAL = ["1st", "2nd", "3rd", "4th", "5th", "6th", "7th", "8th"];
 
 export function App() {
@@ -45,6 +50,9 @@ export function App() {
   const [pick, setPick] = useState("MAS");
   const [level, setLevel] = useState<Difficulty>("medium");
   const [build, setBuild] = useState<Build>("men");
+  const [conditions, setConditions] = useState<Conditions>({ time: "day", rain: false });
+  /** Counts cuts from the tunnel to the track, to replay the flash of light. */
+  const [flash, setFlash] = useState(0);
   const [paused, setPaused] = useState(false);
   const [muted, setMuted] = useState(false);
 
@@ -99,8 +107,17 @@ export function App() {
     setPaused(false);
     setScreen({ at: "play", event });
     game.current.setCast(games.build ?? "men", games.seed);
-    game.current.startEvent(event, games.field, games.difficulty, Math.floor(Math.random() * 1e9));
-  }, [games]);
+    game.current.startEvent(event, games.field, games.difficulty, Math.floor(Math.random() * 1e9), conditions);
+  }, [games, conditions]);
+
+  const walkOut = useCallback((event: EventId) => {
+    if (!games || !game.current) return;
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) { play(event); return; }
+    (document.activeElement as HTMLElement | null)?.blur();
+    setScreen({ at: "walkout", event });
+    game.current.setCast(games.build ?? "men", games.seed);
+    game.current.walkout(games.field, conditions, () => { setFlash((n) => n + 1); play(event); });
+  }, [games, conditions, play]);
 
   const pause = useCallback((p: boolean) => {
     if (game.current) game.current.paused = p;
@@ -111,9 +128,16 @@ export function App() {
   const toSchedule = useCallback(() => {
     setPaused(false);
     if (games) game.current?.setCast(games.build ?? "men", games.seed);
-    game.current?.showcase(games?.player);
+    if (games) game.current?.locker(games.player, medalsWon(games));
     setScreen({ at: "schedule" });
   }, [games]);
+
+  useEffect(() => {
+    if (screen.at !== "walkout") return;
+    const skip = (e: KeyboardEvent) => { if (["Space", "Enter", "Escape"].includes(e.code)) { e.preventDefault(); game.current?.skip?.(); } };
+    window.addEventListener("keydown", skip);
+    return () => window.removeEventListener("keydown", skip);
+  }, [screen.at]);
 
   /* Keyboard */
   useEffect(() => {
@@ -163,7 +187,7 @@ export function App() {
             setGames(g);
             saveGames(g);
             game.current?.setCast(build, g.seed);
-            game.current?.showcase(pick);
+            game.current?.locker(pick, []);
             setScreen({ at: "schedule" });
           }}>Enter the Games</Button>}>
           <div role="radiogroup" aria-label="Events" className="mb-3 grid grid-cols-2 gap-2 px-4">
@@ -178,7 +202,7 @@ export function App() {
             {NATIONS.map((n) => (
               <button key={n.code} type="button" role="radio" aria-checked={pick === n.code} onClick={() => setPick(n.code)}
                 className="lane flex h-11 items-center gap-4 border-b-2 border-white/90 px-4 text-left last:border-0 aria-checked:bg-white aria-checked:text-indigo">
-                <span aria-hidden className="h-6 w-5 shrink-0 ring-1 ring-black/20" style={{ background: `linear-gradient(${n.kit[0]} 58%, ${n.kit[2]} 58% 70%, ${n.kit[1]} 70%)` }} />
+                <Flag code={n.code} />
                 <span className="lane-name truncate whitespace-nowrap font-display text-lg font-extrabold">{n.name}</span>
               </button>
             ))}
@@ -208,7 +232,7 @@ export function App() {
               const place = r ? r.rows.findIndex((x) => x.code === games.player) : -1;
               const best = bests[e.id];
               return (
-                <button key={e.id} type="button" disabled={!!r} onClick={() => setScreen({ at: "brief", event: e.id })}
+                <button key={e.id} type="button" disabled={!!r} onClick={() => { setConditions({ time: ORDER[Math.min(games.results.length, 3)], rain: false }); setScreen({ at: "brief", event: e.id }); }}
                   className="lane flex w-full items-center justify-between gap-3 border-b-2 border-white/90 px-4 py-3 text-left last:border-0 enabled:hover:bg-hibiscus-deep">
                   <span className="min-w-0">
                     <span className="lane-name block font-display text-xl font-extrabold">{e.name}</span>
@@ -228,14 +252,34 @@ export function App() {
 
       {screen.at === "brief" && (
         <Panel key={`brief-${screen.event}`} title={eventInfo(screen.event).name}
-          footer={<><Button onClick={() => play(screen.event)}>Start</Button><Button kind="quiet" onClick={toSchedule}>Back</Button></>}>
+          footer={<><Button onClick={() => walkOut(screen.event)}>Start</Button><Button kind="quiet" onClick={toSchedule}>Back</Button></>}>
           <div className="px-4 pb-4">
             <p className="text-lg leading-relaxed">{eventInfo(screen.event).goal}</p>
             <Keys title="Controls" rows={eventInfo(screen.event).keys} className="pointer-coarse:hidden" />
             <Keys title="Controls" rows={eventInfo(screen.event).touch} className="hidden pointer-coarse:block" />
+            <h3 className="mt-5 font-display text-lg font-extrabold">Conditions</h3>
+            <div role="radiogroup" aria-label="Time of day" className="mt-2 grid grid-cols-3 gap-2">
+              {TIMES.map(([id, name]) => (
+                <button key={id} type="button" role="radio" aria-checked={conditions.time === id} onClick={() => setConditions({ ...conditions, time: id })}
+                  className="min-h-11 bg-mist font-display font-extrabold aria-checked:bg-hibiscus aria-checked:text-white">{name}</button>
+              ))}
+            </div>
+            <button type="button" role="switch" aria-checked={conditions.rain} onClick={() => setConditions({ ...conditions, rain: !conditions.rain })}
+              className="group mt-2 flex min-h-11 w-full items-center justify-between bg-mist px-3 font-display font-extrabold">
+              Rain
+              <span aria-hidden className="h-6 w-11 rounded-full bg-indigo/25 p-0.5 group-aria-checked:bg-hibiscus"><span className="block size-5 rounded-full bg-white transition-transform group-aria-checked:translate-x-5" /></span>
+            </button>
           </div>
         </Panel>
       )}
+
+      {screen.at === "walkout" && games && (
+        <button type="button" onClick={() => game.current?.skip?.()} className="absolute inset-0 flex flex-col justify-end bg-linear-to-t from-indigo/70 via-transparent via-40% to-transparent p-5 pb-[max(1.75rem,env(safe-area-inset-bottom))] text-left text-white sm:p-10">
+          <span className="flex items-center gap-4"><Flag code={games.player} /><span className="font-display text-[clamp(1.75rem,5vw,4rem)] font-black leading-none">{nation(games.player).name}</span></span>
+          <span className="mt-3 text-lg font-semibold">{eventInfo(screen.event).name}. Tap or press Space to skip.</span>
+        </button>
+      )}
+      {flash > 0 && playing && <Flash key={flash} />}
 
       {playing && hud && games && <HudView hud={hud} player={games.player} onInput={input} />}
 
@@ -293,6 +337,20 @@ export function App() {
     game.current?.ceremony(rows, games.player, "Top nation");
     setScreen({ at: "closing" });
   }
+}
+
+function medalsWon(g: Games) {
+  return (["gold", "silver", "bronze"] as const).flatMap((m, i) => g.results.filter((r) => r.rows[i]?.code === g.player && r.rows[i].mark !== null).map(() => m));
+}
+
+/** Stepping out of the tunnel: the light takes a moment to settle. */
+function Flash() {
+  const el = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const t = gsap.fromTo(el.current, { opacity: 1 }, { opacity: 0, duration: 0.9, ease: "power2.out" });
+    return () => { t.kill(); };
+  }, []);
+  return <div ref={el} aria-hidden className="pointer-events-none absolute inset-0 bg-white" />;
 }
 
 function headline(r: EventResult, player: string) {

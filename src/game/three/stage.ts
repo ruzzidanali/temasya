@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { PRESETS, Rain, type Conditions } from "./ambience";
 import { buildStadium, type Stadium } from "./stadium";
 
 /** Renderer, lights and a camera that eases after a target. */
@@ -18,6 +19,12 @@ export class Stage {
   private look = new THREE.Vector3(50, 2, 0);
   private curFov = 45;
   private sun = new THREE.DirectionalLight("#FFF3DC", 3.1);
+  private fill = new THREE.DirectionalLight("#DCE8FF", 0);
+  private hemi = new THREE.HemisphereLight("#DCEFFF", "#7FA36A", 1.5);
+  private rain: Rain;
+  private raining = false;
+  private indoors = false;
+  private sunFrom = new THREE.Vector3(-22, 48, 26);
   private bursts: Burst[] = [];
   private observer: ResizeObserver;
 
@@ -30,7 +37,10 @@ export class Stage {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.scene.fog = new THREE.Fog("#C3DFEC", 160, 950);
-    this.scene.add(new THREE.HemisphereLight("#DCEFFF", "#7FA36A", 1.5));
+    this.fill.position.set(40, 45, -60);
+    this.scene.add(this.hemi, this.fill);
+    this.rain = new Rain(small ? 700 : 1800);
+    this.scene.add(this.rain.mesh);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.setScalar(small ? 1024 : 2048);
     Object.assign(this.sun.shadow.camera, { left: -16, right: 16, top: 16, bottom: -16, near: 1, far: 120 });
@@ -76,8 +86,33 @@ export class Stage {
 
   shadowAt(x: number, z: number) {
     this.sun.target.position.set(x, 0, z);
-    this.sun.position.set(x - 22, 48, z + 26);
+    this.sun.position.set(x, 0, z).add(this.sunFrom);
   }
+
+  /** Change the light and weather. `null` is the indoor light of the locker room and tunnel. */
+  setConditions(c: Conditions | null) {
+    const p = PRESETS[c?.time ?? "indoor"], wet = !!c?.rain;
+    this.indoors = !c;
+    this.raining = wet;
+    this.rain.mesh.visible = wet;
+    this.stadium.group.visible = !this.indoors;
+    this.sun.color.set(p.sun);
+    this.sun.intensity = p.sunPower * (wet && c?.time !== "night" ? 0.5 : 1);
+    this.sunFrom.set(...p.sunFrom);
+    this.fill.intensity = p.fill;
+    this.hemi.color.set(p.hemiSky);
+    this.hemi.groundColor.set(p.hemiGround);
+    this.hemi.intensity = p.hemi * (wet ? 1.1 : 1);
+    const fog = this.scene.fog as THREE.Fog;
+    fog.color.set(p.fog);
+    if (wet) fog.color.multiplyScalar(0.72);
+    fog.near = wet ? p.fogNear * 0.45 : p.fogNear;
+    fog.far = wet ? 620 : 950;
+    this.renderer.toneMappingExposure = p.exposure;
+    this.stadium.setLook(p, wet);
+  }
+
+  get isRaining() { return this.raining; }
 
   burst(at: THREE.Vector3, colors: string[], n: number, kind: "sand" | "confetti") {
     const b = new Burst(at, colors, n, kind);
@@ -100,7 +135,8 @@ export class Stage {
       this.applyFov();
     }
     this.camera.lookAt(this.look);
-    this.stadium.update(this.time, this.excitement, this.wind);
+    if (!this.indoors) this.stadium.update(this.time, this.excitement, this.wind);
+    if (this.raining) this.rain.update(this.time, this.camera.position);
     this.bursts = this.bursts.filter((b) => b.update(dt) || (b.dispose(), false));
   }
 

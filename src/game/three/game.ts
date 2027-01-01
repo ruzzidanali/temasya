@@ -3,12 +3,15 @@ import { sound } from "../audio";
 import { NATIONS, nation } from "../nations";
 import { makeRng } from "../rng";
 import type { Action, Difficulty, EventId, EventResult, Hud, ResultRow } from "../types";
+import type { Conditions } from "./ambience";
 import { Archery } from "./archery";
-import { Athlete, POSES } from "./athlete";
+import { Athlete, POSES, STAND } from "./athlete";
 import type { EventControl } from "./control";
 import type { Build } from "./human";
 import { Javelin, LongJump } from "./field";
+import { LockerRoom, Tunnel } from "./interior";
 import { laneZ, PODIUM } from "./layout";
+import { FlagRaising } from "./officials";
 import { Sprint } from "./sprint";
 import { Stage } from "./stage";
 
@@ -19,6 +22,9 @@ export class Game {
   stage: Stage;
   private control: EventControl | null = null;
   private extras: Athlete[] = [];
+  /** Scenery that belongs to the current scene only. */
+  private props: { dispose(): void; update?(dt: number): void }[] = [];
+  private conditions: Conditions = { time: "day", rain: false };
   private idle: ((dt: number) => void) | null = null;
   private hud: Hud | null = null;
   private lastEmit = 0;
@@ -44,6 +50,7 @@ export class Game {
   step(dt: number) {
     this.control?.update(dt);
     this.idle?.(dt);
+    this.props.forEach((p) => p.update?.(dt));
     this.stage.update(dt);
     sound.setCrowd(this.stage.excitement);
   }
@@ -62,7 +69,10 @@ export class Game {
     this.idle = null;
     this.extras.forEach((a) => a.dispose());
     this.extras = [];
+    this.props.forEach((p) => p.dispose());
+    this.props = [];
     this.stage.clearBursts();
+    this.skip = null;
     this.hud = null;
     this.onHud(null);
     this.paused = false;
@@ -71,9 +81,87 @@ export class Game {
     s.blocks.visible = false;
   }
 
+  private setConditions(c: Conditions | null) {
+    this.stage.setConditions(c);
+    sound.setRain(!!c?.rain);
+  }
+
+  private cameo(code: string, x: number, z: number, facing: number) {
+    const a = new Athlete(nation(code), this.looks(code), this.cast.build);
+    a.root.position.set(x, 0, z);
+    a.root.rotation.y = facing;
+    this.stage.scene.add(a.root);
+    this.extras.push(a);
+    return a;
+  }
+
+  /** Your locker room, shown behind the event list. */
+  locker(code: string, medals: ("gold" | "silver" | "bronze")[]) {
+    this.clear();
+    this.setConditions(null);
+    const { stage } = this;
+    this.props.push(new LockerRoom(stage.scene, code, medals));
+    const me = this.cameo(code, 0.75, -0.55, -Math.PI / 2);
+    stage.excitement = 0;
+    let t = 0;
+    const place = () => {
+      const wide = stage.camera.aspect > 1, sway = Math.sin(t * 0.3) * 0.18;
+      stage.camPos.set((wide ? 0.1 : 0.5) + sway, wide ? 1.55 : 1.9, wide ? 3.5 : 4.3);
+      stage.camLook.set(wide ? -0.95 : 0.5, wide ? 1.32 : -1.15, -0.8);
+      stage.fov = wide ? 44 : 42;
+      stage.ease = Infinity;
+    };
+    place();
+    stage.cut();
+    stage.shadowAt(0, 0);
+    me.to(STAND, 1, Infinity);
+    this.idle = (dt) => { t += dt; place(); me.to(STAND, dt); };
+  }
+
+  /** The walk from the tunnel to the track. Calls `onEnd` once, when finished or skipped. */
+  walkout(field: string[], c: Conditions, onEnd: () => void) {
+    this.clear();
+    this.setConditions(null);
+    const { stage } = this;
+    this.props.push(new Tunnel(stage.scene, c.time));
+    const walkers = [this.cameo(field[0], 0, 0.1, 0), this.cameo(field[1], -1.7, -0.95, 0), this.cameo(field[2], -2.5, 0.95, 0), this.cameo(field[3], -3.7, -0.3, 0)];
+    const start = walkers.map((w) => w.root.position.x);
+    walkers.forEach((w, i) => { w.phase = i * 2.1; w.run(1.75, 1); });
+    let t = 0, over = false;
+    this.skip = () => { if (!over) { over = true; this.skip = null; onEnd(); } };
+    const place = () => {
+      const x = 4 + t * 1.75, wide = stage.camera.aspect > 1;
+      walkers.forEach((w, i) => { w.root.position.x = start[i] + 4 + t * 1.75; });
+      stage.shadowAt(x, 0);
+      if (t < 3.1) {
+        stage.camPos.set(x + 3.1 - t * 0.12, 1.42, 0.75);
+        stage.camLook.set(x - 0.6, wide ? 1.32 : 1.2, 0);
+        stage.fov = 42;
+      } else {
+        stage.camPos.set(x - 5.6 + (t - 3.1) * 1.1, 1.95, 0.35);
+        stage.camLook.set(x + 7, 1.35, 0);
+        stage.fov = 48;
+      }
+      stage.ease = Infinity;
+    };
+    place();
+    stage.cut();
+    this.idle = (dt) => {
+      const before = t;
+      t += dt;
+      place();
+      if (before < 3.1 && t >= 3.1) stage.cut();
+      walkers.forEach((w) => w.run(1.75, dt));
+      stage.excitement = 0.05 + 0.6 * Math.max(0, (t - 1.5) / 5);
+      if (t > 6.6) this.skip?.();
+    };
+  }
+  skip: (() => void) | null = null;
+
   /** The title scene: a race down the home straight, on a loop. */
   showcase(lead?: string) {
     this.clear();
+    this.setConditions({ time: "day", rain: false });
     const rng = makeRng(7);
     const { stage } = this;
     const codes = [...new Set([lead ?? "MAS", ...NATIONS.map((n) => n.code)])].slice(0, 8);
@@ -114,8 +202,11 @@ export class Game {
     };
   }
 
-  startEvent(id: EventId, field: string[], difficulty: Difficulty, seed: number) {
+  startEvent(id: EventId, field: string[], difficulty: Difficulty, seed: number, c: Conditions) {
     this.clear();
+    this.conditions = c;
+    this.setConditions(c);
+    this.stage.stadium.setNations(field);
     this.stage.time = 0;
     this.hud = {
       event: id, phase: "ready", call: "", note: "", clock: null, place: null, speed: null, angle: null, sweet: null,
@@ -140,10 +231,12 @@ export class Game {
 
   ceremony(rows: ResultRow[], player: string, title = "Gold medal") {
     this.clear();
+    this.setConditions(this.conditions);
     const { stage } = this;
     const spots = [[0, 1.0], [-1.7, 0.7], [1.7, 0.45]];
     const top = rows.slice(0, 3).filter((r) => r.mark !== null);
     stage.stadium.podium.visible = true;
+    this.props.push(new FlagRaising(stage.scene, top.map((r) => r.code)));
     top.forEach((r, i) => {
       const a = new Athlete(nation(r.code), this.looks(r.code), this.cast.build);
       a.root.position.set(PODIUM.x + spots[i][0], spots[i][1], PODIUM.z);

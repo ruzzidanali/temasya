@@ -10,6 +10,7 @@ import type { Action, ResultRow } from "../types";
 import { Athlete, CARRY, DRAW_BACK, POSES, STAND } from "./athlete";
 import { floor2, withPlayerFirst, type EventControl, type Setup } from "./control";
 import { JAVELIN, JUMP } from "./layout";
+import { Official } from "./officials";
 
 const ROUNDS = 3;
 type Phase = "ready" | "run" | "hold" | "flight" | "landed" | "foul" | "table" | "over";
@@ -24,6 +25,7 @@ abstract class RunUpEvent implements EventControl {
   protected marks: (number | null)[] = [];
   protected wind = 0;
   private rivals: (number | null)[][];
+  private judge: Official;
   private rows: ResultRow[] = [];
   private sent = false;
 
@@ -40,6 +42,8 @@ abstract class RunUpEvent implements EventControl {
   constructor(protected s: Setup, event: "longjump" | "javelin") {
     this.player = new Athlete(nation(s.field[0]), s.looks(s.field[0]), s.build);
     s.stage.scene.add(this.player.root);
+    const [jx, jz] = event === "longjump" ? [JUMP.board + 0.6, JUMP.z - 2.1] : [JAVELIN.line - 0.6, JAVELIN.z - 3.2];
+    this.judge = new Official(s.stage.scene, "judge", jx, jz, -Math.PI / 2, s.looks("judge"));
     this.rivals = fieldMarks(s.rng, event, s.field.length - 1, ROUNDS, s.difficulty);
   }
 
@@ -59,6 +63,7 @@ abstract class RunUpEvent implements EventControl {
     this.phase = "ready";
     this.t = 0;
     this.angle = 0;
+    this.judge.rest();
     this.runner = new Runner(RUN_UP_ACCEL);
     this.wind = this.id === "javelin" ? Math.round(between(rng, -2, 2) * 10) / 10 : 0;
     stage.wind = this.wind;
@@ -107,6 +112,7 @@ abstract class RunUpEvent implements EventControl {
     this.phase = "foul";
     this.t = 0;
     this.marks.push(null);
+    this.judge.signal(false);
     this.s.stage.excitement = 0.1;
     sound.foul();
     this.s.hud({ phase: "scored", call, note, angle: null, toLine: null, tries: this.tries() }, true);
@@ -116,6 +122,7 @@ abstract class RunUpEvent implements EventControl {
     const previous = best(this.id, this.marks);
     const mark = Math.max(0, floor2(distance));
     this.marks.push(mark);
+    this.judge.signal(true);
     this.phase = "landed";
     this.t = 0;
     const pb = previous === null || mark > previous;
@@ -162,6 +169,7 @@ abstract class RunUpEvent implements EventControl {
       const d = this.fly(dt);
       if (d !== null) this.land(d);
     }
+    this.judge.update(dt);
     this.show(dt);
     stage.shadowAt(this.player.root.position.x, this.z);
 
@@ -173,7 +181,7 @@ abstract class RunUpEvent implements EventControl {
     }
   }
 
-  dispose() { this.player.dispose(); }
+  dispose() { this.player.dispose(); this.judge.dispose(); }
 }
 
 export class LongJump extends RunUpEvent {
