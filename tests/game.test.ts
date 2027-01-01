@@ -1,4 +1,4 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { NATIONS } from "../src/game/nations";
 import * as P from "../src/game/physics";
@@ -149,7 +149,7 @@ describe("scoring", () => {
 });
 
 describe("athlete motion file", () => {
-  const motion = JSON.parse(readFileSync("public/models/motion.json", "utf8"));
+  const motion = JSON.parse(readFileSync("public/people/motion.json", "utf8"));
   it("has a full rotation for every bone in every frame", () => {
     for (const clip of ["sprint", "jog", "walk", "idle"]) {
       const { q, y } = motion.clips[clip];
@@ -164,5 +164,15 @@ describe("flags", () => {
   it("has a flag for every nation", () => {
     const source = readFileSync("src/game/flags.ts", "utf8");
     for (const n of NATIONS) expect(source).toMatch(new RegExp(`^  ${n.code}[:(]`, "m"));
+  });
+});
+
+describe("people", () => {
+  const cast = JSON.parse(readFileSync("public/people/cast.json", "utf8"));
+  it("has full-size and phone pictures for every face", () => {
+    for (const build of ["men", "women"])
+      for (const [name, face] of Object.entries<{ hair: boolean }>(cast[build].faces))
+        for (const kind of ["", "-n", ...(face.hair ? ["-hair"] : [])])
+          for (const size of ["", "-s"]) expect(existsSync(`public/people/${name}${kind}${size}.webp`), name + kind + size).toBe(true);
   });
 });

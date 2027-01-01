@@ -1,5 +1,7 @@
 import * as THREE from "three";
 import { PRESETS, Rain, type Conditions } from "./ambience";
+import { RoomEnvironment } from "three/addons/environments/RoomEnvironment.js";
+import { Finish } from "./finish";
 import { buildStadium, type Stadium } from "./stadium";
 
 /** Renderer, lights and a camera that eases after a target. */
@@ -23,6 +25,13 @@ export class Stage {
   private hemi = new THREE.HemisphereLight("#DCEFFF", "#7FA36A", 1.5);
   private rain: Rain;
   private raining = false;
+  private finish: Finish | null = null;
+  /** Steps taken down in quality because the device was struggling. */
+  private eased = 0;
+  private slow = 0;
+  private watched = 0;
+  private pmrem: THREE.PMREMGenerator;
+  private envs = new Map<string, THREE.WebGLRenderTarget>();
   private indoors = false;
   private sunFrom = new THREE.Vector3(-22, 48, 26);
   private bursts: Burst[] = [];
@@ -49,6 +58,8 @@ export class Stage {
     this.scene.add(this.sun, this.sun.target);
     this.stadium = buildStadium(small ? "low" : "high");
     this.scene.add(this.stadium.group);
+    this.pmrem = new THREE.PMREMGenerator(this.renderer);
+    if (!small) this.finish = new Finish(this.renderer, this.scene, this.camera);
     this.observer = new ResizeObserver(() => this.resize());
     this.observer.observe(canvas.parentElement!);
     this.resize();
@@ -58,6 +69,7 @@ export class Stage {
     const box = this.canvas.parentElement!;
     const w = Math.max(1, box.clientWidth), h = Math.max(1, box.clientHeight);
     this.renderer.setSize(w, h, false);
+    this.finish?.setSize(w, h, this.renderer.getPixelRatio());
     this.camera.aspect = w / h;
     this.applyFov();
   }
@@ -110,6 +122,53 @@ export class Stage {
     fog.far = wet ? 620 : 950;
     this.renderer.toneMappingExposure = p.exposure;
     this.stadium.setLook(p, wet);
+    this.scene.environment = this.surroundings(c);
+    this.scene.environmentIntensity = p.env * (wet ? 1.1 : 1);
+    this.finish?.setBloom(p.lamps > 0.6 ? 0.34 : 0.14);
+  }
+
+  /** Light arriving from every direction, captured from the sky and stands. Cached for each look. */
+  private surroundings(c: Conditions | null) {
+    const key = c ? `${c.time}${c.rain}` : "indoor";
+    let rt = this.envs.get(key);
+    if (!rt) {
+      if (!c) rt = this.pmrem.fromScene(new RoomEnvironment(), 0.04);
+      else {
+        const world = new THREE.Scene(), p = PRESETS[c.time];
+        const sky = new THREE.Mesh(this.stadium.sky.geometry, this.stadium.sky.material);
+        const tint = (k: string, by: number) => new THREE.MeshBasicMaterial({ color: new THREE.Color(k).multiplyScalar(by), side: THREE.DoubleSide, toneMapped: false });
+        const lit = c.time === "night" ? 0.5 : 0.75;
+        const ground = new THREE.Mesh(new THREE.CircleGeometry(80, 32).rotateX(-Math.PI / 2).translate(0, -2, 0), tint("#5a6b38", lit));
+        const ring = new THREE.Mesh(new THREE.CylinderGeometry(80, 62, 26, 40, 1, true).translate(0, 11, 0), tint("#77737a", p.stands * 0.55));
+        world.add(sky, ground, ring);
+        if (p.lamps > 0) {
+          const lamps = new THREE.Mesh(new THREE.CylinderGeometry(78, 78, 2.4, 40, 1, true).translate(0, 27, 0), tint("#f2f5ff", p.lamps * 16));
+          world.add(lamps);
+        }
+        rt = this.pmrem.fromScene(world, 0, 0.1, 1000);
+        [ground, ring].forEach((m) => { m.geometry.dispose(); m.material.dispose(); });
+      }
+      this.envs.set(key, rt);
+    }
+    return rt.texture;
+  }
+
+  /** Call once a frame with the real time it took. Trades detail for speed if the game runs below about 40 a second. */
+  watch(seconds: number) {
+    if (seconds > 0.5) return; // The tab was in the background
+    this.watched++;
+    if (seconds > 1 / 40) this.slow++;
+    if (this.watched < 100) return;
+    const struggling = this.slow > 65;
+    this.watched = this.slow = 0;
+    if (!struggling || this.eased >= 4) return;
+    this.eased++;
+    const ratio = this.renderer.getPixelRatio();
+    if (this.eased === 1) this.renderer.setPixelRatio(Math.min(ratio, 1.25));
+    else if (this.eased === 2) { this.finish?.dispose(); this.finish = null; this.stadium.grass.visible = false; }
+    else if (this.eased === 3) this.renderer.setPixelRatio(Math.min(ratio, 1));
+    else this.renderer.setPixelRatio(0.75);
+    this.resize();
   }
 
   get isRaining() { return this.raining; }
@@ -135,13 +194,14 @@ export class Stage {
       this.applyFov();
     }
     this.camera.lookAt(this.look);
-    if (!this.indoors) this.stadium.update(this.time, this.excitement, this.wind);
+    if (!this.indoors) this.stadium.update(this.time, this.excitement, this.wind, this.camera);
     if (this.raining) this.rain.update(this.time, this.camera.position);
     this.bursts = this.bursts.filter((b) => b.update(dt) || (b.dispose(), false));
   }
 
   render() {
-    this.renderer.render(this.scene, this.camera);
+    if (this.finish) this.finish.render(this.time);
+    else this.renderer.render(this.scene, this.camera);
   }
 
   dispose() {
@@ -153,6 +213,9 @@ export class Stage {
       const mats = Array.isArray(m.material) ? m.material : m.material ? [m.material] : [];
       for (const x of mats) { (x as THREE.MeshStandardMaterial).map?.dispose(); x.dispose(); }
     });
+    this.envs.forEach((e) => e.dispose());
+    this.pmrem.dispose();
+    this.finish?.dispose();
     this.renderer.dispose();
   }
 }

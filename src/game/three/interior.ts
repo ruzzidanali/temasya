@@ -4,6 +4,7 @@ import { drawFlag } from "../flags";
 import { NATIONS, nation } from "../nations";
 import type { TimeOfDay } from "./ambience";
 import { canvasTexture, COLORS } from "./stadium";
+import { concreteSurface, rubberSurface, tileSurface, woodSurface, type Surface } from "./textures";
 
 const FONT = '"Anybody Variable", sans-serif';
 const std = (color: string, extra: THREE.MeshStandardMaterialParameters = {}) => new THREE.MeshStandardMaterial({ color, roughness: 0.75, ...extra });
@@ -29,6 +30,7 @@ class Room {
       m.geometry.dispose();
       const mat = m.material as THREE.MeshStandardMaterial;
       mat.map?.dispose();
+      mat.normalMap?.dispose();
       mat.dispose();
     });
   }
@@ -51,18 +53,24 @@ const songket = (ground: string, repeat: number) => {
   return t;
 };
 
-const floorTexture = (rx: number, ry: number) => {
-  const t = canvasTexture(256, 256, (c) => {
-    c.fillStyle = COLORS.hibiscusDeep;
-    c.fillRect(0, 0, 256, 256);
-    for (let i = 0; i < 5000; i++) {
-      c.fillStyle = Math.random() > 0.5 ? "rgba(255,200,215,.12)" : "rgba(50,0,20,.14)";
-      c.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
-    }
+/** Painted surfaces are kept, because both rooms are built many times in one Games. */
+const kept = new Map<string, Surface>();
+function surface(name: "rubber" | "concrete" | "wood" | "tiles", rx: number, ry: number, color: string, roughness: number, bump = 0.8) {
+  let s = kept.get(name);
+  if (!s) kept.set(name, (s = name === "rubber" ? rubberSurface(512) : name === "concrete" ? concreteSurface(512) : name === "wood" ? woodSurface(512) : tileSurface(512, 4, 8)));
+  const map = s.map.clone(), normalMap = s.normalMap.clone();
+  map.repeat.set(rx, ry);
+  normalMap.repeat.set(rx, ry);
+  return std(color, { map, normalMap, normalScale: new THREE.Vector2(bump, bump), roughness });
+}
+/** Soft darkness where a wall meets the floor or ceiling. */
+const shade = (w: number, h: number) => {
+  const t = canvasTexture(8, 128, (c) => {
+    const g = c.createLinearGradient(0, 0, 0, 128);
+    g.addColorStop(0, "rgba(0,0,0,.5)"); g.addColorStop(0.16, "rgba(0,0,0,.12)"); g.addColorStop(0.45, "rgba(0,0,0,0)"); g.addColorStop(0.8, "rgba(0,0,0,.1)"); g.addColorStop(1, "rgba(0,0,0,.6)");
+    c.fillStyle = g; c.fillRect(0, 0, 8, 128);
   }).texture;
-  t.wrapS = t.wrapT = THREE.RepeatWrapping;
-  t.repeat.set(rx, ry);
-  return t;
+  return { geo: new THREE.PlaneGeometry(w, h), mat: new THREE.MeshBasicMaterial({ map: t, transparent: true, depthWrite: false }) };
 };
 
 /** Your country's locker room. Medals won so far hang in the middle locker. */
@@ -70,10 +78,12 @@ export class LockerRoom extends Room {
   constructor(scene: THREE.Object3D, code: string, medals: ("gold" | "silver" | "bronze")[]) {
     super(scene);
     const team = nation(code), W = 7.2, H = 3.1, BACK = -2.6;
-    this.add(new THREE.PlaneGeometry(W * 2, 12).rotateX(-Math.PI / 2).translate(0, 0, 2.5), std("#ffffff", { map: floorTexture(6, 5), roughness: 0.55 }));
-    this.add(new THREE.PlaneGeometry(W * 2, H).translate(0, H / 2, BACK), std("#EEF0F7"));
-    for (const s of [-1, 1]) this.add(new THREE.PlaneGeometry(12, H).rotateY(-s * Math.PI / 2).translate(s * W, H / 2, 2.5), std("#E3E6F0"));
-    this.add(new THREE.PlaneGeometry(W * 2, 12).rotateX(Math.PI / 2).translate(0, H, 2.5), std("#F7F8FC"));
+    this.add(new THREE.PlaneGeometry(W * 2, 12).rotateX(-Math.PI / 2).translate(0, 0, 2.5), surface("rubber", 14, 12, "#8E3B4C", 0.62));
+    this.add(new THREE.PlaneGeometry(W * 2, H).translate(0, H / 2, BACK), surface("tiles", 9, 4, "#F3F1EA", 0.22));
+    const dark = shade(W * 2, H);
+    this.add(dark.geo.translate(0, H / 2, BACK + 0.012), dark.mat);
+    for (const s of [-1, 1]) this.add(new THREE.PlaneGeometry(12, H).rotateY(-s * Math.PI / 2).translate(s * W, H / 2, 2.5), surface("tiles", 8, 4, "#ECEAE3", 0.22));
+    this.add(new THREE.PlaneGeometry(W * 2, 12).rotateX(Math.PI / 2).translate(0, H, 2.5), surface("concrete", 5, 4, "#E9E7E1", 0.95));
     for (const z of [-1.2, 1.4]) this.add(box(W * 1.7, 0.05, 0.22, 0, H - 0.03, z), glow("#FFF6E4", 1.5));
 
     // Lockers: a wide one for you, three for team-mates on each side
@@ -86,8 +96,8 @@ export class LockerRoom extends Room {
       this.shirt(team.kit, code, b.x + (b.x ? 0 : -0.5), 1.68, BACK + 0.3, b.x ? 0.86 : 1);
       this.shoes(team.kit[2] === "#FFFFFF" ? team.kit[0] : team.kit[2], b.x - 0.02, 0.42, BACK + 0.34);
     }
-    this.add(mergeGeometries(frame)!, std("#F9FAFE", { roughness: 0.45 }), true);
-    this.add(mergeGeometries(inner)!, std(COLORS.indigo));
+    this.add(mergeGeometries(frame)!, surface("wood", 1, 1, "#F2DCC0", 0.5), true);
+    this.add(mergeGeometries(inner)!, surface("wood", 1, 2, "#7A5B45", 0.65));
     this.add(new THREE.PlaneGeometry(W * 2, 0.2).translate(0, 2.27, BACK + 0.03), std("#fff", { map: songket(COLORS.hibiscus, 9) }));
 
     const flag = canvasTexture(384, 256, (c) => drawFlag(c, code, 0, 0, 384, 256)).texture;
@@ -116,7 +126,7 @@ export class LockerRoom extends Room {
     });
 
     // Bench with a kit bag and a bottle
-    const wood = std("#C98E55", { roughness: 0.6 });
+    const wood = surface("wood", 5, 1, "#FFE3C2", 0.38);
     this.add(box(W * 1.7, 0.07, 0.42, 0, 0.47, -1.55), wood, true);
     this.add(mergeGeometries([-5, -2.5, 0, 2.5, 5].map((x) => box(0.08, 0.44, 0.34, x, 0.22, -1.55)))!, std(COLORS.indigo), true);
     this.add(new THREE.CapsuleGeometry(0.17, 0.46, 6, 14).rotateZ(Math.PI / 2).translate(1.35, 0.67, -1.55), std(team.kit[0] === "#FFFFFF" ? team.kit[1] : team.kit[0]), true);
@@ -153,6 +163,14 @@ export class LockerRoom extends Room {
   }
 }
 
+/** Cast-concrete bumps at the tunnel wall's scale. */
+function concreteBump() {
+  if (!kept.has("concrete")) kept.set("concrete", concreteSurface(512));
+  const t = kept.get("concrete")!.normalMap.clone();
+  t.repeat.set(12, 1.5);
+  return t;
+}
+
 /** The way out to the track, running along +x towards the light. */
 export class Tunnel extends Room {
   static readonly END = 27;
@@ -160,9 +178,9 @@ export class Tunnel extends Room {
   constructor(scene: THREE.Object3D, time: TimeOfDay) {
     super(scene);
     const A = -6, B = Tunnel.END, LEN = B - A, MID = (A + B) / 2, HALF = 2.1, H = 3;
-    this.add(new THREE.PlaneGeometry(LEN, HALF * 2).rotateX(-Math.PI / 2).translate(MID, 0, 0), std("#fff", { map: floorTexture(14, 2), roughness: 0.4 }));
+    this.add(new THREE.PlaneGeometry(LEN, HALF * 2).rotateX(-Math.PI / 2).translate(MID, 0, 0), surface("rubber", 33, 4, "#8E3B4C", 0.5));
     this.add(mergeGeometries([-1.4, -0.47, 0.47, 1.4].map((z) => new THREE.PlaneGeometry(LEN, 0.05).rotateX(-Math.PI / 2).translate(MID, 0.008, z)))!, std("#fff"));
-    this.add(new THREE.PlaneGeometry(LEN, HALF * 2).rotateX(Math.PI / 2).translate(MID, H, 0), std("#3A3D74"));
+    this.add(new THREE.PlaneGeometry(LEN, HALF * 2).rotateX(Math.PI / 2).translate(MID, H, 0), surface("concrete", 12, 2, "#6E7080", 0.95));
     for (const s of [-1, 1]) {
       const wall = canvasTexture(4096, 372, (c) => {
         c.fillStyle = COLORS.indigo;
@@ -183,7 +201,9 @@ export class Tunnel extends Room {
           }
         }
       }).texture;
-      this.add(new THREE.PlaneGeometry(LEN, H).rotateY(s > 0 ? Math.PI : 0).translate(MID, H / 2, s * HALF), std("#fff", { map: wall, roughness: 0.6 }));
+      this.add(new THREE.PlaneGeometry(LEN, H).rotateY(s > 0 ? Math.PI : 0).translate(MID, H / 2, s * HALF), std("#fff", { map: wall, normalMap: concreteBump(), normalScale: new THREE.Vector2(0.35, 0.35), roughness: 0.5 }));
+      const dark = shade(LEN, H);
+      this.add(dark.geo.rotateY(s > 0 ? Math.PI : 0).translate(MID, H / 2, s * (HALF - 0.01)), dark.mat);
     }
     this.add(new THREE.PlaneGeometry(HALF * 2, H).rotateY(Math.PI / 2).translate(A + 0.5, H / 2, 0), std("#3A3D74"));
     this.add(box(0.05, 2.15, 1.7, A + 0.54, 1.07, 0), std(COLORS.turmeric));
@@ -193,7 +213,7 @@ export class Tunnel extends Room {
       ribs.push(box(0.22, 0.14, HALF * 2, x, H - 0.05, 0));
       strips.push(box(0.16, 0.04, HALF * 1.5, x + 1.6, H - 0.03, 0));
     }
-    this.add(mergeGeometries(ribs)!, std("#F3F4F9", { roughness: 0.45 }));
+    this.add(mergeGeometries(ribs)!, surface("concrete", 1, 2, "#DAD8D2", 0.85));
     this.add(mergeGeometries(strips)!, glow("#FFF4DE", 1.6));
     const out = canvasTexture(256, 256, (c) => {
       const [hi, lo] = { day: ["#FFFFFF", "#DDF1FA"], sunset: ["#FFF3E0", "#FFC79A"], night: ["#FFFFFF", "#AFC4F5"] }[time];

@@ -8,6 +8,8 @@ export interface Preset {
   sun: string; sunPower: number; sunFrom: [number, number, number]; fill: number;
   hemiSky: string; hemiGround: string; hemi: number;
   fog: string; fogNear: number; exposure: number;
+  /** Strength of reflected light from the surroundings. */
+  env: number;
   /** Brightness of the crowd and stands, and of the city and hills outside. */
   stands: number; outside: number;
   lamps: number; boards: number; roof: number; windows: number;
@@ -16,23 +18,23 @@ export interface Preset {
 export const PRESETS: Record<TimeOfDay | "indoor", Preset> = {
   day: {
     skyTop: "#5AAAE0", skyLow: "#D4EEF8", cloud: "#FFFFFF", cloudShade: "#E6EFF8", stars: 0,
-    sun: "#FFF3DC", sunPower: 3.1, sunFrom: [-22, 48, 26], fill: 0, hemiSky: "#DCEFFF", hemiGround: "#7FA36A", hemi: 1.5,
-    fog: "#C3DFEC", fogNear: 160, exposure: 1, stands: 1, outside: 1, lamps: 0, boards: 0.25, roof: 0.28, windows: 0,
+    sun: "#FFF3DC", sunPower: 3.1, sunFrom: [-22, 48, 26], fill: 0.7, hemiSky: "#DCEFFF", hemiGround: "#8A8F6E", hemi: 0.75,
+    fog: "#C3DFEC", fogNear: 160, exposure: 0.95, env: 0.62, stands: 1.3, outside: 1, lamps: 0, boards: 0.25, roof: 0.28, windows: 0,
   },
   sunset: {
     skyTop: "#4E62B4", skyLow: "#FFBE8A", cloud: "#FFD9C2", cloudShade: "#C98AA6", stars: 0,
-    sun: "#FFC083", sunPower: 3.3, sunFrom: [-40, 24, 20], fill: 0.35, hemiSky: "#E4C8E6", hemiGround: "#8C6E62", hemi: 1.25,
-    fog: "#EDB796", fogNear: 140, exposure: 1.02, stands: 0.82, outside: 0.75, lamps: 0.45, boards: 0.45, roof: 0.3, windows: 0.5,
+    sun: "#FFCD9C", sunPower: 3.3, sunFrom: [-40, 24, 20], fill: 0.35, hemiSky: "#E4C8E6", hemiGround: "#8C6E62", hemi: 0.7,
+    fog: "#EDB796", fogNear: 140, exposure: 1.0, env: 0.7, stands: 1, outside: 0.75, lamps: 0.45, boards: 0.45, roof: 0.3, windows: 0.5,
   },
   night: {
     skyTop: "#0B1030", skyLow: "#3A3F73", cloud: "#343A66", cloudShade: "#1A1F44", stars: 1,
-    sun: "#FFF9EE", sunPower: 3.3, sunFrom: [-18, 42, 30], fill: 1.0, hemiSky: "#A3AED4", hemiGround: "#4A6B4A", hemi: 0.85,
-    fog: "#232A55", fogNear: 150, exposure: 1.06, stands: 0.5, outside: 0.16, lamps: 1, boards: 0.85, roof: 0.14, windows: 1,
+    sun: "#FFF9EE", sunPower: 3.3, sunFrom: [-18, 42, 30], fill: 1.0, hemiSky: "#A3AED4", hemiGround: "#4A6B4A", hemi: 0.5,
+    fog: "#232A55", fogNear: 150, exposure: 1.05, env: 0.55, stands: 0.6, outside: 0.16, lamps: 1, boards: 0.85, roof: 0.14, windows: 1,
   },
   indoor: {
     skyTop: "#14163A", skyLow: "#14163A", cloud: "#14163A", cloudShade: "#14163A", stars: 0,
-    sun: "#FFF1DE", sunPower: 2.1, sunFrom: [3, 30, 12], fill: 0.7, hemiSky: "#FFF6EA", hemiGround: "#DCC9C4", hemi: 1.55,
-    fog: "#14163A", fogNear: 400, exposure: 1, stands: 1, outside: 1, lamps: 0, boards: 0.3, roof: 0.3, windows: 0,
+    sun: "#FFF1DE", sunPower: 1.25, sunFrom: [3, 30, 12], fill: 0.7, hemiSky: "#FFF6EA", hemiGround: "#DCC9C4", hemi: 0.35,
+    fog: "#14163A", fogNear: 400, exposure: 0.95, env: 0.42, stands: 1, outside: 1, lamps: 0, boards: 0.3, roof: 0.3, windows: 0,
   },
 };
 

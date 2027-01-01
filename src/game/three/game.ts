@@ -39,7 +39,9 @@ export class Game {
     this.showcase();
     const loop = (now: number) => {
       this.raf = requestAnimationFrame(loop);
-      const dt = Math.min(0.06, (now - this.prev) / 1000 || 0.016);
+      const took = (now - this.prev) / 1000 || 0.016;
+      const dt = Math.min(0.06, took);
+      if (this.prev) this.stage.watch(took);
       this.prev = now;
       if (!this.paused) this.step(dt);
       this.stage.render();

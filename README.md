@@ -4,7 +4,7 @@ A 3D multi-sport games in the browser. Pick a country, compete in four events ag
 
 Events: 100 metres, long jump, javelin, archery. Compete by day, at sunset or under floodlights, with or without rain.
 
-Built with Next.js, TypeScript, Tailwind CSS, GSAP and three.js. There is no backend and there are no environment variables. The stadium, kits and audio are generated in code. The athletes' bodies and running clips are free models (see Credits).
+Built with Next.js, TypeScript, Tailwind CSS, GSAP and three.js. There is no backend and there are no environment variables. The stadium, surfaces, flags and audio are generated in code. The people are free models (see Credits).
 
 ## Run it
 
@@ -38,7 +38,11 @@ Esc pauses.
 | `src/game/three/interior.ts` | Locker room and tunnel |
 | `src/game/three/officials.ts` | Starter, judges and the podium flag raising |
 | `src/game/flags.ts` | National flags, drawn in code |
-| `public/models/` | Athlete models (full and phone versions) and running clips |
+| `src/game/three/stadium.ts`, `textures.ts`, `grass.ts` | The venue, its painted surfaces and the blades of grass |
+| `src/game/three/crowd.ts` | Thousands of spectators drawn from one photo sheet |
+| `src/game/three/finish.ts` | Camera effects on larger screens: glow, contrast, vignette |
+| `src/game/three/stage.ts` | Lights, camera, and `watch()`, which lowers detail if a device struggles |
+| `public/people/` | Athletes, faces, crowd sheet and running clips. Files ending in `-s` are for phones |
 | `src/components/` | Menus, HUD and touch controls |
 
 Progress and personal bests are saved in the browser with localStorage.
@@ -47,4 +51,5 @@ If the model files can't load, the game still runs with simple built-in athletes
 
 ## Credits
 
-Athlete models and animations are from [Quaternius](https://quaternius.com): Universal Base Characters and Universal Animation Library, both CC0 1.0. They were compressed and converted for this project.
+- People: [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox) avatars and cheering animations, MIT licence (`public/people/LICENSE-rocketbox.md`). Kits were recoloured, bodies and faces recombined, and the crowd sheet rendered from them.
+- Running animations: Universal Animation Library by [Quaternius](https://quaternius.com), CC0 1.0.
