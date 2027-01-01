@@ -12,8 +12,8 @@ export const CZ = -INNER_R;
 
 export const laneZ = (lane: number) => (lane + 0.5) * LANE_W;
 
-export const JUMP = { z: -6.5, start: 27, board: 65, pitStart: 66.5, pitEnd: 76.5 };
-export const JAVELIN = { z: CZ, start: -16, line: 14 };
+export const JUMP = { z: -6.5, start: 28, board: 88, pitStart: 89.5, pitEnd: 99.5 };
+export const JAVELIN = { z: CZ, start: -18, line: 32 };
 export const ARCHERY = { z: CZ, archer: 24, target: 94, height: 1.5 };
 export const PODIUM = { x: CX, z: -18 };
 

@@ -4,7 +4,7 @@ import { nation } from "../nations";
 import * as P from "../physics";
 import { fieldMarks } from "../rivals";
 import { between } from "../rng";
-import { Runner, TOP_SPEED } from "../running";
+import { RUN_UP_ACCEL, Runner, TOP_SPEED } from "../running";
 import { best, formatMark, rank } from "../scoring";
 import type { Action, ResultRow } from "../types";
 import { Athlete, CARRY, DRAW_BACK, POSES, STAND } from "./athlete";
@@ -19,7 +19,7 @@ abstract class RunUpEvent implements EventControl {
   protected phase: Phase = "ready";
   protected t = 0;
   protected angle = 0;
-  protected runner = new Runner();
+  protected runner = new Runner(RUN_UP_ACCEL);
   protected player: Athlete;
   protected marks: (number | null)[] = [];
   protected wind = 0;
@@ -59,7 +59,7 @@ abstract class RunUpEvent implements EventControl {
     this.phase = "ready";
     this.t = 0;
     this.angle = 0;
-    this.runner = new Runner();
+    this.runner = new Runner(RUN_UP_ACCEL);
     this.wind = this.id === "javelin" ? Math.round(between(rng, -2, 2) * 10) / 10 : 0;
     stage.wind = this.wind;
     stage.excitement = 0.18;

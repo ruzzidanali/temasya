@@ -2,7 +2,8 @@ import { describe, expect, it } from "vitest";
 import * as P from "../src/game/physics";
 import { archeryArrows, fieldMarks, sprintTimes } from "../src/game/rivals";
 import { makeRng } from "../src/game/rng";
-import { RivalRun, Runner } from "../src/game/running";
+import { RUN_UP_ACCEL, RivalRun, Runner } from "../src/game/running";
+import { CX, CZ, HALF_STRAIGHT, INNER_R, JAVELIN, JUMP } from "../src/game/three/layout";
 import { best, formatMark, medalTable, rank } from "../src/game/scoring";
 
 function race(tapsPerSecond: number): number {
@@ -66,6 +67,29 @@ describe("field events", () => {
     expect(d).toBeGreaterThan(70);
     expect(d).toBeLessThan(92);
     expect(P.javelinDistance(10, 39, 2)).toBeGreaterThan(d);
+  });
+});
+
+describe("run-ups", () => {
+  const seconds = (length: number) => {
+    const r = new Runner(RUN_UP_ACCEL);
+    let t = 0, next = 0, foot = 0;
+    while (r.x < length) {
+      if (t >= next) { r.step(foot++ % 2 ? "right" : "left"); next += 1 / 8; }
+      r.update(1 / 120);
+      t += 1 / 120;
+    }
+    return t;
+  };
+  it("gives a fast tapper time to build speed and line up the release", () => {
+    expect(seconds(JUMP.board - JUMP.start)).toBeGreaterThan(7);
+    expect(seconds(JAVELIN.line - JAVELIN.start)).toBeGreaterThan(6);
+  });
+  it("keeps the sand and a 100 m throw on the infield", () => {
+    const inside = (x: number, z: number) => Math.hypot(Math.max(0, Math.abs(x - CX) - HALF_STRAIGHT), z - CZ) < INNER_R;
+    expect(inside(JUMP.pitEnd, JUMP.z + 2)).toBe(true);
+    expect(inside(JAVELIN.start - 2, JAVELIN.z)).toBe(true);
+    expect(inside(JAVELIN.line + 100, JAVELIN.z)).toBe(true);
   });
 });
 

@@ -5,6 +5,9 @@
 export const TOP_SPEED = 12.4;
 const CADENCE_MEMORY = 0.5;
 
+/** Field athletes build speed gradually, so the whole runway matters. */
+export const RUN_UP_ACCEL = 2.2;
+
 export class Runner {
   x = 0;
   v = 0;
