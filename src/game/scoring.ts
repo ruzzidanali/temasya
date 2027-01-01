@@ -1,12 +1,14 @@
 import { eventInfo } from "./events";
 import type { EventId, EventResult, Medals, ResultRow } from "./types";
 
+export const timed = (e: EventId) => e === "sprint" || e === "hurdles";
+
 /** Best first. No mark goes last. Ties keep input order, so list the player first. */
 export function rank(event: EventId, rows: ResultRow[]): ResultRow[] {
   const dir = eventInfo(event).higherWins ? -1 : 1;
   return [...rows].sort((a, b) => {
     if (a.mark === null || b.mark === null) return Number(a.mark === null) - Number(b.mark === null);
-    return (a.mark - b.mark) * dir;
+    return (a.mark - b.mark) * dir || (a.misses ?? 0) - (b.misses ?? 0);
   });
 }
 
@@ -17,9 +19,9 @@ export function best(event: EventId, marks: (number | null)[]): number | null {
 }
 
 export function formatMark(event: EventId, mark: number | null): string {
-  if (mark === null) return event === "sprint" ? "DQ" : "No mark";
+  if (mark === null) return timed(event) ? "DQ" : "No mark";
   if (event === "archery") return String(mark);
-  return mark.toFixed(2) + (event === "sprint" ? " s" : " m");
+  return mark.toFixed(2) + (timed(event) ? " s" : " m");
 }
 
 export const isBetter = (event: EventId, a: number, b: number) =>

@@ -14,7 +14,7 @@ import { canvasTexture } from "./stadium";
  * holds each foot still while it is on the ground. Breathing, blinking, hair and cloth come last.
  */
 export type Build = "men" | "women";
-export type ActName = "idle" | "loose" | "shake" | "stretch" | "cheer" | "joy" | "wave" | "greet" | "clap";
+export type ActName = "idle" | "loose" | "shake" | "stretch" | "cheer" | "joy" | "wave" | "greet" | "clap" | "throw" | "bow" | "leap" | "bound";
 
 interface ClipSet {
   /** Walk, jog, run and sprint. `length` is the ground covered in one full cycle. */
@@ -43,6 +43,8 @@ interface Template {
   /** Heel, ball and toe of each shoe, with the bones that lead there from the hips. */
   chains: Record<"_r" | "_l", { bones: number[]; at: THREE.Vector3 }[]>;
   neckChain: number[];
+  /** The 22 bones that move, without fingers. */
+  body: number[];
   nape: THREE.Vector3;
   neckY: number;
   chest: THREE.Vector3;
@@ -110,7 +112,7 @@ export async function loadHumans(low: boolean) {
   library = { motion, cast, geo, men: prepare(cast.men.bones, geo.men), women: prepare(cast.women.bones, geo.women), texture: (n) => tex.get(n)! };
 }
 
-function prepare(list: [string, [number, number, number]][], body: THREE.BufferGeometry): Template {
+function prepare(list: [string, [number, number, number]][], mesh: THREE.BufferGeometry): Template {
   const index: Record<string, number> = {};
   list.forEach(([n], i) => { index[n] = i; });
   const at = (n: string) => new THREE.Vector3(...list[index[n]][1]);
@@ -127,7 +129,7 @@ function prepare(list: [string, [number, number, number]][], body: THREE.BufferG
   const inverses = bones.map((b) => new THREE.Matrix4().makeTranslation(-b.pos.x, -b.pos.y, -b.pos.z));
 
   // Heel, ball and toe of each shoe, used to plant feet on the ground
-  const p = body.attributes.position, chains: Template["chains"] = { _r: [], _l: [] };
+  const p = mesh.attributes.position, chains: Template["chains"] = { _r: [], _l: [] };
   for (const s of SIDES) {
     let back = 9, front = -9, x = 0, n = 0;
     for (let i = 0; i < p.count; i++) if (p.getY(i) < 0.05 && Math.sign(p.getX(i)) === (s === "_l" ? 1 : -1)) { back = Math.min(back, p.getZ(i)); front = Math.max(front, p.getZ(i)); x += p.getX(i); n++; }
@@ -140,7 +142,8 @@ function prepare(list: [string, [number, number, number]][], body: THREE.BufferG
   const chest = new THREE.Vector3(0, at("upperarm_r").y - 0.11, 0);
   for (let i = 0; i < p.count; i++) if (Math.abs(p.getX(i)) < 0.05 && Math.abs(p.getY(i) - chest.y) < 0.03) chest.z = Math.max(chest.z, p.getZ(i));
   const neckChain = ["pelvis", "spine_01", "spine_02", "spine_03", "neck_01", "Head"].map((n) => index[n]);
-  return { bones, index, inverses, chains, neckChain, nape: at("Head").add(new THREE.Vector3(0, -0.08, -0.08)), neckY: at("neck_01").y, chest };
+  const body = bones.flatMap((b, i) => (/^(thumb|index|middle|ring|pinky)/.test(b.name) ? [] : [i]));
+  return { bones, index, inverses, chains, body, neckChain, nape: at("Head").add(new THREE.Vector3(0, -0.08, -0.08)), neckY: at("neck_01").y, chest };
 }
 
 const IDENT = new THREE.Quaternion();
@@ -156,6 +159,7 @@ const SIDES = ["_r", "_l"] as const;
 /** Numbers stored for each clip frame: 22 bones and the hips. */
 const STRIDE = 22 * 4 + 3;
 /** Scratch vectors, reused every frame. */
+const E = new THREE.Euler();
 const PT = new THREE.Vector3(), V1 = new THREE.Vector3(), V2 = new THREE.Vector3(), V3 = new THREE.Vector3(), V4 = new THREE.Vector3(), V5 = new THREE.Vector3();
 const UPPER = /spine|neck|Head|clavicle|arm|hand/;
 
@@ -181,6 +185,8 @@ export interface Gait {
   lift: number;
   /** Turns the head, in radians. */
   look: number;
+  /** A place in the world to watch. The eyes go first and the head follows. */
+  gaze: THREE.Vector3 | null;
   /** 0 is resting, 1 is gasping. */
   effort: number;
   strain: number; smile: number;
@@ -231,13 +237,21 @@ export class Human {
   private settle = 0;
   private lastHip = 0;
   private flew = false;
+  /** Called when a shoe lands. */
+  onFoot: (() => void) | null = null;
   private clock = Math.random() * 10;
   private breath = Math.random() * 6;
   private blink = 1 + Math.random() * 3;
   private faces: THREE.SkinnedMesh[] = [];
-  private fingers: { i: number; side: "_r" | "_l"; shut: THREE.Quaternion }[] = [];
+  private fingers: { i: number; side: "_r" | "_l"; lead: number; shut: THREE.Quaternion }[] = [];
   private held = { _r: -1, _l: -1 };
   private hair = { off: new THREE.Vector3(), vel: new THREE.Vector3(), last: new THREE.Vector3(), lastV: new THREE.Vector3(), uniform: { value: new THREE.Vector3() } };
+  private eyes = 0;
+  private aim = new THREE.Quaternion();
+  private aiming = 0;
+  /** Smoothed acceleration along the ground, which tips the body back or forward. */
+  private push = 0;
+  private lastPace = 0;
   private cloth = { uWave: { value: 0 }, uFlap: { value: 0 }, uWind: { value: new THREE.Vector3() } };
 
   constructor(build: Build, nation: Nation, rand: () => number, official = false) {
@@ -265,7 +279,8 @@ export class Human {
       if (!/^(thumb|index|middle|ring|pinky)/.test(b.name)) return;
       const up = t.bones[b.parent];
       const shut = curl(up.name).multiply(up.align).invert().multiply(curl(b.name).multiply(b.align));
-      this.fingers.push({ i, side: b.name.slice(-2) as "_r" | "_l", shut });
+      const lead = ({ thumb: -0.16, index: -0.2, middle: -0.04, ring: 0.08, pinky: 0.15 } as Record<string, number>)[b.name.split("_")[0]];
+      this.fingers.push({ i, side: b.name.slice(-2) as "_r" | "_l", lead, shut });
     });
 
     const skeleton = (this.skeleton = new THREE.Skeleton(this.bones, t.inverses));
@@ -299,7 +314,7 @@ export class Human {
     const lib = library!, t = this.t, faces = lib.cast[build].faces;
     const pool = (FACES[build][nation.code] ?? []).map((i) => Object.keys(faces)[i % Object.keys(faces).length]);
     const names = pool.length ? pool : Object.keys(faces);
-    const name = names[Math.floor(rand() * names.length)], face = faces[name];
+    const pick = names[Math.floor(rand() * names.length)], name = chosen[build][nation.code] ?? pick, face = faces[name];
     const tone = new THREE.Vector3(...face.tone);
 
     this.bib = canvasTexture(256, 192, (c) => {
@@ -488,7 +503,15 @@ export class Human {
     tilt("spine_02", -air * 0.6);
     tilt("spine_03", -air);
     for (const s of ["_r", "_l"]) W[this.bone("clavicle" + s)].premultiply(this.q.setFromAxisAngle(Z, (s === "_r" ? -1 : 1) * air * 0.9));
+    // The chest gives a little when speed changes: back when braking, forward when driving
+    const pace = this.pace.length(), change = dt > 0 ? THREE.MathUtils.clamp((pace - this.lastPace) / dt, -14, 14) : 0;
+    this.lastPace = pace;
+    this.push += (change - this.push) * Math.min(1, dt * 7);
+    const give = THREE.MathUtils.clamp(this.push * 0.014, -0.16, 0.07) * (g.airborne ? 0 : Math.max(g.legs, 0.4));
+    for (const [n, k] of [["spine_01", 0.4], ["spine_02", 0.75], ["spine_03", 1], ["clavicle_r", 1], ["clavicle_l", 1], ["neck_01", 0.5]] as const) tilt(n, give * k);
     if (g.look) for (const [n, k] of [["neck_01", 0.4], ["Head", 1]] as const) W[this.bone(n)].premultiply(this.q.setFromAxisAngle(Y, g.look * k));
+
+    this.watch(g, dt, root);
 
     // Height of the hips: the lowest shoe touches the ground, unless a clip or a jump says otherwise
     const rest = t.bones[t.index.pelvis].pos.y, p = PT;
@@ -515,6 +538,28 @@ export class Human {
     this.hands(g, dt);
     this.express(g, dt);
     this.trail(g, hip, dt, root);
+  }
+
+  /** Turns the head towards what the athlete is watching, within what a neck allows. */
+  private watch(g: Gait, dt: number, root: THREE.Object3D) {
+    this.aiming += ((g.gaze ? 1 : 0) - this.aiming) * Math.min(1, dt * 5);
+    if (this.aiming < 0.01) { this.eyes *= 0.8; return; }
+    const W = this.worlds, head = this.bone("Head"), neck = this.bone("neck_01"), chest = W[this.bone("spine_03")];
+    if (g.gaze) {
+      const yaw = root.rotation.y + Math.PI / 2, x = g.gaze.x - root.position.x, z = g.gaze.z - root.position.z;
+      // Into model space, then measured from the chest
+      const to = V1.set(x * Math.cos(yaw) - z * Math.sin(yaw), g.gaze.y - root.position.y - 1.6, x * Math.sin(yaw) + z * Math.cos(yaw)).normalize();
+      const from = V2.copy(to).applyQuaternion(this.q.copy(chest).invert());
+      const turn = Math.atan2(from.x, from.z), nod = Math.asin(THREE.MathUtils.clamp(from.y, -1, 1));
+      const held = THREE.MathUtils.clamp(turn, -1.15, 1.15);
+      E.set(-THREE.MathUtils.clamp(nod, -0.6, 0.75), held * 0.9, 0, "YXZ");
+      const want = this.q.setFromEuler(E).premultiply(chest);
+      this.aim.slerp(want, 1 - Math.exp(-dt * 7));
+      this.eyes += (THREE.MathUtils.clamp((turn - held * 0.9) * 2.2, -1, 1) - this.eyes) * Math.min(1, dt * 16);
+    }
+    const keep = W[head].clone();
+    W[head].slerp(this.aim, this.aiming * 0.88);
+    W[neck].slerp(this.q.copy(keep).invert().premultiply(W[head]).multiply(W[neck]), 0.45);
   }
 
   /** Keeps a shoe exactly where it landed until it lifts again, bending the knee to suit. */
@@ -545,7 +590,7 @@ export class Human {
         else if (!g.moving && far > 0.06 && other.step >= 1) { f.locked = false; f.step = 0; f.from.copy(f.off); }
       } else {
         f.off.multiplyScalar(Math.exp(-dt * (g.airborne ? 16 : 11)));
-        if (!g.airborne && height < 0.035 && slide < 0.5 * speed + 0.3) { f.locked = true; f.anchor.set(x + f.off.x, z + f.off.y); }
+        if (!g.airborne && height < 0.035 && slide < 0.5 * speed + 0.3) { f.locked = true; f.anchor.set(x + f.off.x, z + f.off.y); if (g.legs > 0.3) this.onFoot?.(); }
       }
       const lift = f.step < 1 ? Math.sin(f.step * Math.PI) * 0.055 : 0;
       if (f.off.lengthSq() < 1e-6 && !lift) continue;
@@ -571,7 +616,8 @@ export class Human {
       const want = s === "_r" ? g.gripR : g.gripL, now = this.held[s] < 0 ? want : this.held[s] + (want - this.held[s]) * Math.min(1, dt * 9);
       if (Math.abs(now - this.held[s]) < 0.004) continue;
       this.held[s] = now;
-      for (const f of this.fingers) if (f.side === s) this.bones[f.i].quaternion.slerpQuaternions(IDENT, f.shut, now);
+      // The little finger curls first and the index last, as in a relaxed hand
+      for (const f of this.fingers) if (f.side === s) this.bones[f.i].quaternion.slerpQuaternions(IDENT, f.shut, THREE.MathUtils.clamp(now + f.lead * Math.sin(now * Math.PI), 0, 1));
     }
   }
 
@@ -586,6 +632,7 @@ export class Human {
       to[1] += (Math.max(pant, g.smile * 0.16) - to[1]) * k;
       to[2] += (g.smile - to[2]) * k;
       to[3] += (g.strain - to[3]) * k;
+      if (to.length > 4) to[4] = this.eyes;
     }
   }
 
@@ -616,11 +663,41 @@ export class Human {
     this.cloth.uWind.value.set(0, 0, -1).applyQuaternion(this.q.copy(W[this.bone("spine_02")]).invert());
   }
 
+  /** Writes every moving part into `out` for a replay. */
+  save(out: Float32Array, at: number) {
+    let o = at;
+    for (const i of this.t.body) { this.bones[i].quaternion.toArray(out, o); o += 4; }
+    this.bones[this.t.index.pelvis].position.toArray(out, o);
+  }
+  load(from: Float32Array, a: number, b: number, k: number) {
+    let o = 0;
+    for (const i of this.t.body) { this.bones[i].quaternion.fromArray(from, a + o).slerp(this.q.fromArray(from, b + o), k); o += 4; }
+    this.bones[this.t.index.pelvis].position.fromArray(from, a + o).lerp(this.v.fromArray(from, b + o), k);
+  }
+
   dispose() {
     this.skeleton.dispose();
     this.bib?.dispose();
     this.mats.forEach((m) => m.dispose());
     this.group.removeFromParent();
+  }
+}
+
+/** Faces already given to this Games' athletes, so neighbours on the start line differ. */
+const chosen: Record<Build, Record<string, string>> = { men: {}, women: {} };
+export function shareFaces(build: Build, codes: string[], looks: (code: string) => () => number, first?: number) {
+  if (!library) return;
+  const all = Object.keys(library.cast[build].faces), used = new Map<string, number>();
+  chosen[build] = {};
+  for (const code of codes) {
+    // A career athlete keeps the face they were given
+    if (first !== undefined && code === codes[0]) { const f = all[((first % all.length) + all.length) % all.length]; used.set(f, 1); chosen[build][code] = f; continue; }
+    const rand = looks(code), pool = [...new Set((FACES[build][code] ?? []).map((i) => all[i % all.length]))];
+    if (!pool.length) continue;
+    const from = Math.floor(rand() * pool.length);
+    const least = pool.map((_, i) => pool[(from + i) % pool.length]).sort((a, b) => (used.get(a) ?? 0) - (used.get(b) ?? 0))[0];
+    used.set(least, (used.get(least) ?? 0) + 1);
+    chosen[build][code] = least;
   }
 }
 
@@ -648,3 +725,6 @@ export function strideLength(v: number) {
   const at = pts.findIndex(([s]) => s >= v), i = at < 0 ? pts.length - 1 : Math.max(1, at), [a, b] = [pts[i - 1], pts[i]];
   return a[1] + (b[1] - a[1]) * Math.min(1, (v - a[0]) / (b[0] - a[0]));
 }
+
+/** Numbers a replay stores for each body: 22 bones and the hips. */
+export const SAVED = 22 * 4 + 3;

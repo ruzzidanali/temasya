@@ -47,6 +47,16 @@ export const driveOut = move(
 /** Chest thrown at the line, arms flung back. */
 export const DIP: Partial<Pose> = { lean: -0.78, head: 0.35, armR: -1.35, armL: -1.35, elbowR: 0.3, elbowL: 0.3, outR: 0.3, outL: 0.3 };
 
+/* Hurdles. Time runs from 0 at take-off, off the right foot, to 1 when the left lands. */
+
+export const hurdleMove = move(
+  [0, { lean: -0.38, head: 0.25, thighL: 1.45, kneeL: -1.5, thighR: -0.5, kneeR: -0.08, toeR: 0.5, armR: 1.5, elbowR: 0.6, outR: -0.05, armL: -0.7, elbowL: 1.3, outL: 0.25 }],
+  [0.22, { lean: -0.72, head: 0.5, thighL: 1.78, kneeL: -0.6, thighR: -0.42, kneeR: -0.75, spreadR: 0.35, armR: 1.75, elbowR: 0.25, armL: -0.85, elbowL: 1.35 }],
+  [0.45, { lean: -0.88, head: 0.62, thighL: 1.55, kneeL: -0.14, thighR: 0.2, kneeR: -1.6, spreadR: 1.2, toeR: -0.35, armR: 1.55, outR: 0.25, armL: -0.6 }],
+  [0.68, { lean: -0.66, head: 0.48, thighL: 0.95, kneeL: -0.05, toeL: 0.25, thighR: 1.15, kneeR: -1.85, spreadR: 1.05, armR: 0.5, outR: 0.75, elbowR: 0.7, armL: 0.5, elbowL: 1.3 }],
+  [1, { lean: -0.32, head: 0.22, thighL: 0.28, kneeL: -0.06, toeL: 0.15, thighR: 1.5, kneeR: -1.65, spreadR: 0.12, toeR: 0, armR: -0.75, outR: 0.25, elbowR: 1.2, armL: 1.3, outL: 0.05 }],
+);
+
 /* Long jump. Time runs from 0 at take-off to 1 at landing. */
 
 export const jumpFlightMove = move(
@@ -68,41 +78,20 @@ export const jumpLanding = move(
   [1.3, { lean: -0.05, thighL: 0.05, kneeL: -0.08, thighR: 0.05, kneeR: -0.08, armL: 0.05, armR: 0.05 }],
 );
 
-/* Javelin. The spear leaves the hand at RELEASE. */
+/* High jump. Time runs from 0 at take-off, past the bar at a half, to 1 on the mat. `pitch` lays the body back. */
 
-export const RELEASE = 0.16;
-export const javelinThrow = move(
-  // Arm angles near pi point overhead, so the hand always travels over the shoulder
-  [0, { lean: 0.22, hips: -0.5, twist: -0.55, armR: 3.71, outR: -1.39, elbowR: 0.05, armL: 0.57, elbowL: 0.3, outL: 1.5, look: 0.8, thighL: 0.75, kneeL: -0.15, thighR: -0.1, kneeR: -0.55, head: 0.1 }],
-  [0.07, { lean: 0.2, hips: 0.1, twist: -0.35, armR: 3.13, elbowR: 1.1, outR: -1.1, armL: 0.5, elbowL: 0.9, outL: 1.0, look: 0.2, thighL: 0.52, kneeL: -0.03, thighR: -0.35, kneeR: -0.5, toeR: 0.4 }],
-  [0.12, { lean: 0.0, hips: 0.3, twist: 0.05, armR: 3.05, elbowR: 1.0, outR: -0.91, armL: 0.2, elbowL: 1.3, outL: 0.6, look: -0.2, thighL: 0.36, thighR: -0.5 }],
-  [RELEASE, { lean: -0.22, hips: 0.35, twist: 0.3, armR: 2.9, elbowR: 0.15, outR: -0.55, armL: -0.1, elbowL: 1.5, outL: 0.35, look: -0.45, thighL: 0.18, thighR: -0.5, kneeR: -0.6 }],
-  [0.27, { lean: -0.72, side: -0.12, hips: 0.4, twist: 0.75, armR: 1.1, elbowR: 0.15, outR: -0.15, armL: -0.7, elbowL: 1.2, outL: 0.2, look: -0.7, thighL: -0.15, kneeL: -0.15, thighR: 0.1, kneeR: -1.2, toeR: 0 }],
-  [0.42, { lean: -0.95, side: -0.15, hips: 0.35, twist: 0.8, armR: 0.35, elbowR: 0.45, thighL: -0.5, kneeL: -0.4, thighR: 0.85, kneeR: -0.95, head: 0.45 }],
-  [0.6, { lean: -0.8, side: -0.05, hips: 0.15, twist: 0.45, armR: 0.3, outR: 0.5, look: -0.3, armL: -0.3, outL: 0.9, elbowL: 0.6, thighL: -0.55, kneeL: -1.1, thighR: 0.75, kneeR: -0.85 }],
-  [0.85, { lean: -0.5, side: 0, hips: 0, look: 0, twist: 0.1, armR: 0.5, outR: 0.7, outL: 0.9, armL: 0.2, thighL: -0.2, kneeL: -1.2, thighR: 0.45, kneeR: -0.6, head: 0.35 }],
-  [1.25, { lean: -0.2, twist: 0, armR: 0.2, outR: 0.3, outL: 0.3, armL: 0.15, elbowR: 0.35, elbowL: 0.35, thighL: 0.05, kneeL: -0.2, thighR: 0.1, kneeR: -0.2, head: 0.25 }],
-  [1.6, { lean: -0.02, armR: 0.05, outR: 0.12, outL: 0.12, armL: 0.05, thighL: 0, kneeL: 0, thighR: 0, kneeR: 0, head: 0.1 }],
+export const flop = move(
+  [0, { lean: 0.06, head: 0.1, pitch: -0.08, thighR: 1.35, kneeR: -1.7, thighL: -0.12, kneeL: -0.03, toeL: 0.6, armR: 2.1, armL: 2.3, elbowR: 0.9, elbowL: 0.9, outR: 0.1, outL: 0.1 }],
+  [0.17, { lean: 0.1, head: 0.1, pitch: 0.28, thighR: 1.2, kneeR: -1.6, thighL: -0.2, kneeL: -0.25, armR: 2.5, armL: 2.7, elbowR: 0.5, elbowL: 0.5 }],
+  [0.35, { lean: 0.28, head: 0.35, pitch: 0.95, thighR: 0.25, kneeR: -1.35, thighL: -0.2, kneeL: -1.0, toeL: 0.2, armR: 1.4, armL: 1.9, outR: 0.5, outL: 0.3, spreadR: 0.3, spreadL: 0.3 }],
+  [0.5, { lean: 0.5, head: 0.6, pitch: 1.5, thighR: -0.42, kneeR: -1.5, thighL: -0.45, kneeL: -1.45, armR: 0.25, armL: 0.3, outR: 0.5, outL: 0.5, elbowR: 0.3, elbowL: 0.3 }],
+  [0.66, { lean: 0.2, head: 0.1, pitch: 1.85, thighR: 0.45, kneeR: -1.15, thighL: 0.42, kneeL: -1.1, armR: 0.4, armL: 0.4, outR: 0.8, outL: 0.8 }],
+  [0.82, { lean: -0.25, head: -0.4, pitch: 2.0, thighR: 1.15, kneeR: -0.35, thighL: 1.1, kneeL: -0.35, outR: 1.2, outL: 1.2 }],
+  [1, { lean: -0.4, head: -0.55, pitch: 2.05, thighR: 1.35, kneeR: -0.5, thighL: 1.3, kneeL: -0.5, outR: 1.4, outL: 1.4 }],
 );
-
-/* Archery. Time 0 is the start of a new arrow. */
-
-const SIDEON: Partial<Pose> = { spreadR: 0.16, spreadL: 0.16 };
-export const nock = move(
-  [0, { ...SIDEON, outL: 0.45, elbowL: 0.15, armR: -0.1, outR: 0.3, elbowR: 0.9 }],
-  [0.35, { armR: -0.35, outR: 0.45, elbowR: 1.25, side: 0.06 }],
-  [0.6, { armR: 0.4, outR: 0.3, elbowR: 1.5, side: 0, armL: 0.35, elbowL: 0.55, outL: 0.5, head: -0.2 }],
-  [0.95, { armR: 0.75, outR: -0.15, elbowR: 1.5, armL: 0.55, outL: 0.55, elbowL: 0.45, head: -0.3 }],
-  [1.35, { armR: 0.7, outR: 0, elbowR: 1.45, armL: 0.35, outL: 0.7, elbowL: 0.2, head: -0.1, look: 0.7 }],
-);
-export const drawBow = move(
-  [0, { ...SIDEON, armR: 0.7, outR: 0.2, elbowR: 1.5, armL: 0.25, outL: 1.0, elbowL: 0.08, look: 1.0 }],
-  [0.16, { armR: 0.4, outR: 1.25, elbowR: 1.9, armL: 0, outL: 1.5, elbowL: 0 }],
-  [0.42, { armR: 0, outR: 1.66, elbowR: 2.45, outL: 1.55, look: 1.3 }],
-);
-export const loose = move(
-  [0, { ...SIDEON, armR: 0, outR: 1.66, elbowR: 2.45, armL: 0, outL: 1.55, elbowL: 0, look: 1.3 }],
-  [0.09, { outR: 1.72, elbowR: 2.1, armR: -0.25, outL: 1.5 }],
-  [0.3, { outR: 1.6, elbowR: 1.7, armR: -0.35, outL: 1.45 }],
-  [0.9, { outR: 0.9, elbowR: 1.3, armR: 0, outL: 1.1 }],
+/** Sinking into the mat. Time in seconds. */
+export const onMat = move(
+  [0, { lean: -0.4, head: -0.55, pitch: 2.05, thighR: 1.35, kneeR: -0.5, thighL: 1.3, kneeL: -0.5, outR: 1.4, outL: 1.4, armR: 0.4, armL: 0.4, spreadR: 0.3, spreadL: 0.3 }],
+  [0.3, { lean: -0.3, pitch: 1.9, thighR: 1.5, kneeR: -1.2, thighL: 1.4, kneeL: -1.1, outR: 1.55, outL: 1.55 }],
+  [0.8, { lean: -0.12, head: -0.3, pitch: 1.62, thighR: 0.75, kneeR: -1.3, thighL: 0.55, kneeL: -1.0, outR: 1.3, outL: 1.35 }],
 );

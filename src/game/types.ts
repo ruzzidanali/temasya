@@ -1,4 +1,4 @@
-export type EventId = "sprint" | "longjump" | "javelin" | "archery";
+export type EventId = "sprint" | "hurdles" | "longjump" | "highjump" | "javelin" | "archery";
 export type Difficulty = "easy" | "medium" | "hard";
 export type Action = "left" | "right" | "up" | "down" | "action";
 
@@ -13,6 +13,8 @@ export interface Nation {
 export interface ResultRow {
   code: string;
   mark: number | null;
+  /** High jump: failed attempts, which split ties. */
+  misses?: number;
 }
 
 export interface EventResult {
@@ -50,4 +52,8 @@ export interface Hud {
   tries: string[];
   triesTotal: number;
   standings: ResultRow[] | null;
+  /** Broadcast caption: whose picture this is, and a line about them. */
+  card: { code: string; line: string } | null;
+  /** Shown over a replay. Empty when the action is live. */
+  replay: string;
 }

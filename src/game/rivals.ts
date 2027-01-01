@@ -5,6 +5,7 @@ import type { Difficulty } from "./types";
 /** Worst to best mark a rival can produce, by difficulty. */
 const RANGE = {
   sprint: { easy: [12.4, 11.0], medium: [11.5, 10.35], hard: [10.7, 9.85] },
+  hurdles: { easy: [16.2, 14.3], medium: [15, 13.35], hard: [13.9, 12.85] },
   longjump: { easy: [5.7, 6.9], medium: [6.5, 7.6], hard: [7.2, 8.3] },
   javelin: { easy: [54, 70], medium: [64, 80], hard: [73, 88] },
 } as const;
@@ -31,6 +32,32 @@ const round2 = (n: number) => Math.round(n * 100) / 100;
 export function sprintTimes(rng: Rng, n: number, difficulty: Difficulty): number[] {
   const [worst, top] = RANGE.sprint[difficulty];
   return skills(rng, n).map((s) => round2(worst + (top - worst) * s));
+}
+
+/** The women's race is shorter and lower, so it runs about a second quicker. */
+export function hurdleTimes(rng: Rng, n: number, difficulty: Difficulty, women = false): number[] {
+  const [worst, top] = RANGE.hurdles[difficulty];
+  return skills(rng, n).map((s) => round2(worst + (top - worst) * s - (women ? 1.1 : 0)));
+}
+
+/** The best height each rival can clear on a perfect day, before the women's bar is taken into account. */
+const SPRING: Record<Difficulty, [number, number]> = { easy: [1.8, 2.02], medium: [1.95, 2.22], hard: [2.1, 2.36] };
+
+/** Each rival's whole competition over `heights`: what they cleared, and how many misses it took. */
+export function highJumpCards(rng: Rng, n: number, heights: number[], difficulty: Difficulty): { cleared: number[]; missesAt: number[] }[] {
+  const [low, high] = SPRING[difficulty];
+  return skills(rng, n).map((s) => {
+    const limit = low + (high - low) * s, cleared: number[] = [], missesAt: number[] = [];
+    for (const h of heights) {
+      const p = h > limit ? 0 : Math.min(0.97, 0.5 + (limit - h) * 7);
+      let miss = 0;
+      while (miss < 3 && rng() >= p) miss++;
+      missesAt.push(miss);
+      if (miss === 3) break;
+      cleared.push(h);
+    }
+    return { cleared, missesAt };
+  });
 }
 
 /** marks[rival][round]. About one attempt in eight is a foul, but never all three. */

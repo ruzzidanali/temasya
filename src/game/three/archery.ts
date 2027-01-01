@@ -9,12 +9,13 @@ import type { Action, ResultRow } from "../types";
 import { Athlete } from "./athlete";
 import { withPlayerFirst, type EventControl, type Setup } from "./control";
 import { ARCHERY as A } from "./layout";
-import { drawBow, loose, nock } from "./moves";
 
 const ARROWS = 6;
 const WIND = { easy: 2, medium: 3.5, hard: 5 };
 const SHAKE = { easy: 0.7, medium: 1, hard: 1.3 };
 const FLIGHT = 0.75;
+/** Moments in the recorded shot, in seconds: arrow on the string, string starts back, full draw, letting go, arms down. */
+const SHOT = { nocked: 1.75, draw: 2.0, full: 2.62, loose: 3.14, down: 3.75 };
 const RANGE = A.target - A.archer;
 const sum = (l: number[]) => l.reduce((a, b) => a + b, 0);
 
@@ -37,6 +38,7 @@ export class Archery implements EventControl {
   private rows: ResultRow[] = [];
   private sent = false;
   private hand = new THREE.Vector3();
+  private watch = new THREE.Vector3(A.target, A.height, A.z);
 
   constructor(private s: Setup) {
     this.player = new Athlete(nation(s.field[0]), s.looks(s.field[0]), s.build);
@@ -71,6 +73,7 @@ export class Archery implements EventControl {
     hud({
       phase: "ready", call: `Arrow ${this.scores.length + 1} of ${ARROWS}`, note: "Hold to draw the bow", wind: this.wind,
       tries: this.scores.map(String), triesTotal: ARROWS, standings: null, clock: null, speed: null, angle: null, sweet: null, toLine: null,
+      card: this.scores.length ? null : { code: this.s.field[0], line: "Archery, 70 metres" },
     }, true);
   }
 
@@ -106,7 +109,7 @@ export class Archery implements EventControl {
     stage.camPos.set(A.archer + 0.9, A.height + 0.05, A.z);
     stage.camLook.set(A.target, A.height, A.z);
     stage.ease = 9;
-    hud({ phase: "live", call: "", note: "Aim into the wind, then release" }, true);
+    hud({ phase: "live", card: null, call: "", note: "Aim into the wind, then release" }, true);
   }
 
   private loose() {
@@ -141,9 +144,12 @@ export class Archery implements EventControl {
     p.grip.L = 0.85;
     p.grip.R = up && this.phase === "draw" ? 0.7 : 0.4;
     p.mood = { effort: 0.06, strain: this.phase === "draw" ? 0.25 : 0.05, smile: 0 };
-    if (this.phase === "draw") p.follow(drawBow, this.t, dt, 30);
-    else if (this.phase === "flight" || this.phase === "scored") p.follow(loose, this.phase === "flight" ? this.t : 1, dt, 30);
-    else p.follow(nock, this.phase === "ready" ? this.t : 0, dt, 9);
+    const ease = (a: number, b: number, k: number) => a + (b - a) * THREE.MathUtils.smoothstep(k, 0, 1);
+    if (this.phase === "draw") p.take("bow", ease(SHOT.draw, SHOT.full, this.t / 0.42) + Math.min(0.35, Math.max(0, this.t - 0.42) * 0.05), dt, 26);
+    else if (this.phase === "flight" || this.phase === "scored") p.take("bow", Math.min(SHOT.down, SHOT.loose + (this.phase === "flight" ? this.t : 1)), dt, 26);
+    // Over the shoulder for an arrow, then down to the string
+    else p.take("bow", Math.min(SHOT.nocked, 0.25 + this.t * 1.15), dt, 9);
+    p.gaze = up || this.t > 1.2 ? this.watch : null;
     p.hand("L", this.hand);
     this.bow.position.copy(this.hand);
     this.bow.rotation.z += ((up ? 0 : -0.5) - this.bow.rotation.z) * Math.min(1, dt * 14);
@@ -158,7 +164,7 @@ export class Archery implements EventControl {
       const step = 0.42 * dt;
       this.moveAim((Number(this.keys.has("right")) - Number(this.keys.has("left"))) * step, (Number(this.keys.has("up")) - Number(this.keys.has("down"))) * step);
       const [sx, sy] = P.swayAt(this.t, this.seed);
-      this.sight.set(this.aim.x + sx * SHAKE[difficulty], this.aim.y + sy * SHAKE[difficulty]);
+      this.sight.set(this.aim.x + sx * SHAKE[difficulty] / this.s.skill.aim, this.aim.y + sy * SHAKE[difficulty] / this.s.skill.aim);
       this.ring.visible = this.t > 0.2;
       this.ring.position.set(A.target - 0.6, A.height + this.sight.y, A.z + this.sight.x);
       hud({ note: this.t > 3.6 ? "Your arms are tiring. Release" : "Aim into the wind, then release" });
@@ -186,7 +192,7 @@ export class Archery implements EventControl {
     this.phase = "scored";
     this.t = 0;
     sound.thud();
-    if (pts >= 9) sound.good();
+    if (pts >= 9) { sound.good(); sound.roar(0.5); } else if (pts < 5) sound.gasp();
     stage.excitement = pts / 10;
     stage.stadium.setBoard("Archery, 70 metres", `${sum(this.scores)} points`);
     const miss = Math.hypot(this.hit.x, this.hit.y);

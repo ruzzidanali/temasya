@@ -1,3 +1,4 @@
+import { isCareer, type Career } from "@/game/career";
 import { NATIONS } from "@/game/nations";
 import { makeRng, shuffle } from "@/game/rng";
 import { isBetter } from "@/game/scoring";
@@ -55,3 +56,17 @@ export function recordBest(bests: Bests, event: EventId, mark: number | null): [
   write("temasya.bests", next);
   return [next, old !== undefined];
 }
+
+export const loadCareer = (): Career | null => { const c = read<Career>("temasya.career"); return isCareer(c) ? c : null; };
+export const saveCareer = (c: Career | null) => write("temasya.career", c);
+
+/** The name used online, and a random label for this browser so your marks are recognised as yours. */
+export interface Profile { name: string; device: string; country: string }
+export function loadProfile(): Profile {
+  const p = read<Profile>("temasya.profile");
+  if (p && typeof p.name === "string" && typeof p.device === "string") return { name: p.name, device: p.device, country: NATIONS.some((n) => n.code === p.country) ? p.country : "MAS" };
+  const made = { name: "", device: crypto.randomUUID(), country: "MAS" };
+  write("temasya.profile", made);
+  return made;
+}
+export const saveProfile = (p: Profile) => write("temasya.profile", p);

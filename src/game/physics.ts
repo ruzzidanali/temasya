@@ -20,6 +20,28 @@ export function jumpFlight(speed: number, angle: number) {
   return { vx, vy, time, distance: vx * time };
 }
 
+/* High jump. Heights are for the men's bar; the women's sits lower by WOMEN_BAR. */
+
+export const WOMEN_BAR = 0.3;
+/** Best place to leave the ground, in metres before the end of the run-up, and how early still counts. */
+export const LEAP_AT = 0.5;
+export const LEAP_EARLY = 2.3;
+/** The moment to arch, as a share of the flight. */
+export const ARCH_AT = 0.45;
+export const ARCH_WINDOW = 0.15;
+
+/** How high the hips can carry over the bar, before the arch. */
+export const leapHeight = (speed: number, before: number, spring = 1) =>
+  (1.18 + 0.118 * speed) * spring - 0.13 * Math.abs(before - LEAP_AT);
+
+export const archGain = (u: number | null) => (u === null ? 0 : 0.07 * Math.max(0, 1 - Math.abs(u - ARCH_AT) / ARCH_WINDOW));
+
+export const BAR_HEIGHTS = {
+  easy: [1.75, 1.81, 1.87, 1.92, 1.97, 2.01, 2.05],
+  medium: [1.9, 1.98, 2.05, 2.11, 2.16, 2.2, 2.24],
+  hard: [2.05, 2.13, 2.2, 2.26, 2.31, 2.35, 2.39],
+} as const;
+
 /* Javelin */
 
 export const JAVELIN_SWEET: [number, number] = [34, 44];
@@ -34,8 +56,9 @@ export interface JavelinState {
   vy: number;
 }
 
-export function javelinLaunch(runSpeed: number, angle: number): JavelinState {
-  const v = 13 + 1.72 * runSpeed;
+/** `power` is the thrower's strength, where 1 is a full international. */
+export function javelinLaunch(runSpeed: number, angle: number, power = 1): JavelinState {
+  const v = (13 + 1.72 * runSpeed) * power;
   return { x: 0, y: 1.9, vx: v * Math.cos(rad(angle)), vy: v * Math.sin(rad(angle)) };
 }
 

@@ -21,11 +21,27 @@ export const EVENTS: EventInfo[] = [
     higherWins: false,
   },
   {
+    id: "hurdles",
+    name: "Hurdles",
+    goal: "Sprint, and jump each of the ten hurdles as your foot reaches the yellow strip. Hitting one costs speed.",
+    keys: [["← →", "Left foot, right foot"], ["Space", "Jump at the yellow strip"]],
+    touch: [["Left, Right", "Alternate thumbs"], ["Jump", "Press at the yellow strip"]],
+    higherWins: false,
+  },
+  {
     id: "longjump",
     name: "Long jump",
     goal: "Build speed down the runway, hold to set your angle, and let go before the white board ends.",
     keys: [["← →", "Run"], ["Space", "Hold for angle, release to jump"]],
     touch: [["Left, Right", "Run"], ["Jump", "Hold for angle, release to jump"]],
+    higherWins: true,
+  },
+  {
+    id: "highjump",
+    name: "High jump",
+    goal: "Build speed round the curve and jump at the yellow mark. Press again at the top to arch over the bar. Three misses in a row and you're out.",
+    keys: [["← →", "Run"], ["Space", "Jump, then press again to arch"]],
+    touch: [["Left, Right", "Run"], ["Jump", "Jump, then press again to arch"]],
     higherWins: true,
   },
   {
@@ -49,3 +65,6 @@ export const EVENTS: EventInfo[] = [
 export function eventInfo(id: EventId): EventInfo {
   return EVENTS.find((e) => e.id === id)!;
 }
+
+/** The full name on scoreboards. Hurdles are run over different distances. */
+export const eventTitle = (id: EventId, women: boolean) => (id === "hurdles" ? (women ? "100 metres hurdles" : "110 metres hurdles") : eventInfo(id).name);

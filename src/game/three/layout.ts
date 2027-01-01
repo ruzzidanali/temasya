@@ -15,6 +15,8 @@ export const laneZ = (lane: number) => (lane + 0.5) * LANE_W;
 export const JUMP = { z: -6.5, start: 28, board: 88, pitStart: 89.5, pitEnd: 99.5 };
 export const JAVELIN = { z: CZ, start: -18, line: 32 };
 export const ARCHERY = { z: CZ, archer: 24, target: 94, height: 1.5 };
+/** The bar hangs along x at `x`, and jumpers cross it towards -z. */
+export const HIGH = { x: 66, z: -23 };
 export const PODIUM = { x: CX, z: -18 };
 
 export interface RingPoint { x: number; z: number; d: number }

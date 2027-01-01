@@ -4,12 +4,14 @@ import gsap from "gsap";
 import { useEffect, useRef } from "react";
 import { eventInfo } from "@/game/events";
 import type { Action, Hud } from "@/game/types";
-import { Standings } from "./ui";
+import { nation } from "@/game/nations";
+import { timed } from "@/game/scoring";
+import { Flag, Standings } from "./ui";
 
 const calm = () => window.matchMedia("(prefers-reduced-motion: reduce)").matches;
 
-export function HudView({ hud, player, onInput }: {
-  hud: Hud; player: string; onInput: (a: Action, down: boolean) => void;
+export function HudView({ hud, player, names, onInput }: {
+  hud: Hud; player: string; names: Record<string, string>; onInput: (a: Action, down: boolean) => void;
 }) {
   const call = useRef<HTMLParagraphElement>(null);
   const counting = / m$/.test(hud.call) && hud.phase === "flight";
@@ -21,7 +23,7 @@ export function HudView({ hud, player, onInput }: {
   }, [hud.call, counting]);
 
   const field = hud.event === "longjump" || hud.event === "javelin";
-  const actionLabel = { sprint: "Dip", longjump: "Jump", javelin: "Throw", archery: "" }[hud.event];
+  const actionLabel = { sprint: "Dip", hurdles: "Jump", longjump: "Jump", highjump: "Jump", javelin: "Throw", archery: "" }[hud.event];
 
   return (
     <div className="pointer-events-none absolute inset-0 flex flex-col pt-[max(0.75rem,env(safe-area-inset-top))] pb-[max(0.75rem,env(safe-area-inset-bottom))]">
@@ -31,7 +33,7 @@ export function HudView({ hud, player, onInput }: {
           {hud.triesTotal > 0 && (
             <ol className="mt-1.5 flex gap-1" aria-label="Your attempts">
               {Array.from({ length: hud.triesTotal }, (_, i) => (
-                <li key={i} className={`grid h-7 place-items-center px-1.5 font-display text-sm font-bold tabular-nums ${hud.event === "archery" ? "min-w-7" : "min-w-15"} ${hud.tries[i] ? "bg-indigo text-white" : "bg-mist"}`}>
+                <li key={i} className={`grid h-7 place-items-center px-1.5 font-display text-sm font-bold tabular-nums ${hud.event === "archery" ? "min-w-7" : hud.event === "highjump" ? "max-sm:h-6 max-sm:px-0.5 max-sm:text-[0.7rem] min-w-6 sm:min-w-9" : "min-w-15"} ${hud.tries[i] ? "bg-indigo text-white" : "bg-mist"}`}>
                   {hud.tries[i] ?? ""}
                 </li>
               ))}
@@ -56,18 +58,33 @@ export function HudView({ hud, player, onInput }: {
 
       {hud.standings && (
         <div className="mx-auto mt-4 w-[min(26rem,calc(100%-1.5rem))] bg-white md:ml-5">
-          <Standings event={hud.event} rows={hud.standings} player={player} />
+          <Standings event={hud.event} rows={hud.standings} player={player} names={names} />
         </div>
       )}
 
-      <div className="mt-auto flex flex-col gap-3 px-3 sm:px-5">
+      {hud.card && !hud.standings && (
+        <div key={hud.card.code} className={`${hud.speed === null ? "" : "max-sm:hidden"} mx-3 mt-auto flex w-fit max-w-[calc(100%-1.5rem)] items-stretch self-start sm:mx-5`}>
+          <span className="grid place-items-center bg-hibiscus px-4"><Flag code={hud.card.code} /></span>
+          <span className="bg-white px-4 py-2.5">
+            <span className="block font-display text-2xl font-black leading-tight sm:text-4xl">{names[hud.card.code] ?? nation(hud.card.code).name}</span>
+            <span className="block text-base font-semibold">{names[hud.card.code] ? `${nation(hud.card.code).name}. ` : ""}{hud.card.line}</span>
+          </span>
+        </div>
+      )}
+      {hud.replay && (
+        <p className="absolute bottom-[max(1.25rem,env(safe-area-inset-bottom))] left-3 flex items-center gap-3 bg-hibiscus px-4 py-2 font-display text-xl font-black text-white sm:left-5 sm:text-2xl">
+          {hud.replay}<span className="font-sans text-base font-semibold">Tap or press Space to skip</span>
+        </p>
+      )}
+
+      <div className={`${hud.card && !hud.standings ? (hud.speed === null ? "mt-3" : "max-sm:mt-auto sm:mt-3") : "mt-auto"} flex flex-col gap-3 px-3 sm:px-5 ${hud.replay ? "hidden" : ""}`}>
         {!hud.standings && hud.speed !== null && hud.phase !== "scored" && (
           <div className="mx-auto flex w-full max-w-2xl items-end gap-3">
             {field && hud.sweet && <Dial angle={hud.angle} sweet={hud.sweet} />}
             <div className="flex-1">
               <div className="over-scene mb-1 flex justify-between font-bold text-white">
                 <span>Speed</span>
-                {hud.toLine !== null && <span className="tabular-nums">{hud.toLine.toFixed(0)} m to {hud.event === "sprint" ? "go" : "the line"}</span>}
+                {hud.toLine !== null && <span className="tabular-nums">{hud.toLine.toFixed(0)} m to {timed(hud.event) ? "go" : hud.event === "highjump" ? "the mark" : "the line"}</span>}
               </div>
               <div className="h-5 bg-indigo/80 p-[3px]">
                 <div className="h-full origin-left bg-turmeric" style={{ transform: `scaleX(${Math.min(1, hud.speed)})` }} />

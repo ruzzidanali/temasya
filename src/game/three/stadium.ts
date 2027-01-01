@@ -75,6 +75,10 @@ export interface Stadium {
   archery: THREE.Group;
   podium: THREE.Group;
   blocks: THREE.Group;
+  /** The running surface, shared with extra equipment. */
+  surface: THREE.Material;
+  /** Ground an event lays over the grass: min x, max x, min z, max z. */
+  cover: readonly [number, number, number, number] | null;
   setBoard(title: string, line: string): void;
   setLook(p: Preset, rain: boolean): void;
   /** Fill the stands with these countries' flags. The first one gets its own block of fans. */
@@ -171,7 +175,7 @@ export function buildStadium(quality: "high" | "low"): Stadium {
     return g;
   };
   add(band(-0.3, 0.0, L.TRACK_W + 0.5, 0.0, Math.round(AROUND), [24, 64], L.TRACK_W + 0.8), trackMat);
-  add(straightGeo(-12, 20, -0.3, L.TRACK_W + 0.5, 0.008), trackMat);
+  add(straightGeo(-16, 20, -0.3, L.TRACK_W + 0.5, 0.008), trackMat);
   add(straightGeo(96, 122, -0.3, L.TRACK_W + 0.5, 0.008), trackMat);
   // Aluminium kerb round the inside
   add(band(-0.36, 0.05, -0.3, 0.05, 1, [24, 64]), new THREE.MeshStandardMaterial({ color: "#e8eaee", metalness: 0.7, roughness: 0.35, side: THREE.DoubleSide }));
@@ -685,13 +689,14 @@ export function buildStadium(quality: "high" | "low"): Stadium {
   };
 
   let up = 0.1;
-  return {
+  const self: Stadium = {
+    surface: trackMat, cover: null,
     sky, grass: grass.mesh, setLook, setNations,
     group, jump, javelin: jav, archery: arch, podium, blocks, setBoard,
     update(time, excitement, wind, camera) {
       grass.update(time, camera);
       const none = [0, 0, 0, 0] as const;
-      grass.cuts.value[0].set(...(jump.visible ? ([J.start - 3.1, J.pitEnd + 0.3, J.z - 1.85, J.z + 1.85] as const) : none));
+      grass.cuts.value[0].set(...(jump.visible ? ([J.start - 3.1, J.pitEnd + 0.3, J.z - 1.85, J.z + 1.85] as const) : (self.cover ?? none)));
       grass.cuts.value[1].set(...(jav.visible ? ([V.start - 3.1, V.line, V.z - 2.1, V.z + 2.1] as const) : none));
       crowdTime.value = time;
       up += (excitement - up) * 0.06;
@@ -708,4 +713,5 @@ export function buildStadium(quality: "high" | "low"): Stadium {
       flag.rotation.z = -(1 - strength) * 1.1;
     },
   };
+  return self;
 }

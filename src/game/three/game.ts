@@ -6,19 +6,25 @@ import type { Action, Difficulty, EventId, EventResult, Hud, ResultRow } from ".
 import type { Conditions } from "./ambience";
 import { Archery } from "./archery";
 import { Athlete, STAND } from "./athlete";
-import type { EventControl } from "./control";
-import type { ActName, Build } from "./human";
+import { FULL_SKILL, type EventControl, type RaceNet, type Setup, type Skill } from "./control";
+import { HighJump } from "./highjump";
+import { shareFaces, type ActName, type Build } from "./human";
 import { Javelin, LongJump } from "./field";
 import { LockerRoom, Tunnel } from "./interior";
 import { laneZ, PODIUM } from "./layout";
 import { FlagRaising } from "./officials";
-import { Sprint } from "./sprint";
+import { Race } from "./sprint";
+import { Reel, type Replay } from "./reel";
 import { Stage } from "./stage";
 
 /** Walking speed on the way to the track. */
 const PACE = 1.5;
 
-const CONTROLS = { sprint: Sprint, longjump: LongJump, javelin: Javelin, archery: Archery };
+const CONTROLS: Record<EventId, (s: Setup) => EventControl> = {
+  sprint: (s) => new Race(s, "sprint"), hurdles: (s) => new Race(s, "hurdles"), longjump: (s) => new LongJump(s),
+  highjump: (s) => new HighJump(s), javelin: (s) => new Javelin(s), archery: (s) => new Archery(s),
+};
+export interface StartOptions { skill?: Skill; intro?: boolean; net?: RaceNet }
 
 /** Runs the 3D world. React tells it what to show and listens for HUD updates and results. */
 export class Game {
@@ -35,6 +41,8 @@ export class Game {
   private prev = 0;
   paused = false;
   /** Whose athletes to show, and the seed for their looks. */
+  private reel = new Reel();
+  private show: (Replay & { t: number }) | null = null;
   private cast: { build: Build; seed: number } = { build: "men", seed: 1 };
 
   constructor(canvas: HTMLCanvasElement, private onHud: (h: Hud | null) => void, private onDone: (r: EventResult) => void) {
@@ -53,14 +61,36 @@ export class Game {
   }
 
   step(dt: number) {
-    this.control?.update(dt);
+    if (this.show) this.replay(dt);
+    else if (this.control) { this.control.update(dt); this.reel.record(dt); }
+    sound.tick(dt);
     this.idle?.(dt);
     this.props.forEach((p) => p.update?.(dt));
     this.stage.update(dt);
     sound.setCrowd(this.stage.excitement);
   }
 
-  setCast(build: Build, seed: number) { this.cast = { build, seed }; }
+  /** Plays recorded moments back while the event itself waits. */
+  private replay(dt: number) {
+    const r = this.show!;
+    r.t += dt * r.rate;
+    if (r.t >= r.to) { this.endReplay(); return; }
+    this.reel.show(r.t);
+    r.camera(this.stage, r.t, (r.t - r.from) / (r.to - r.from));
+    this.stage.ease = Infinity;
+  }
+  private endReplay() {
+    if (!this.show) return;
+    this.show = null;
+    this.reel.show(this.reel.now);
+    this.stage.ease = 6;
+    this.patch({ replay: "" }, true);
+  }
+
+  setCast(build: Build, seed: number, field: string[] = [], face?: number) {
+    this.cast = { build, seed };
+    shareFaces(build, field, this.looks, face);
+  }
 
   private looks = (code: string) => {
     let h = this.cast.seed;
@@ -71,6 +101,9 @@ export class Game {
   private clear() {
     this.control?.dispose();
     this.control = null;
+    this.show = null;
+    this.reel.track([], []);
+    sound.hush();
     this.idle = null;
     this.extras.forEach((a) => a.dispose());
     this.extras = [];
@@ -139,6 +172,8 @@ export class Game {
     this.props.push(new Tunnel(stage.scene, c.time));
     const walkers = [this.cameo(field[0], 0, 0.1, 0), this.cameo(field[1], -1.7, -0.95, 0), this.cameo(field[2], -2.5, 0.95, 0), this.cameo(field[3], -3.7, -0.3, 0)];
     const start = walkers.map((w) => w.root.position.x);
+    walkers[0].onFoot = () => sound.step("concrete", 0.9);
+    walkers[1].onFoot = () => sound.step("concrete", 0.35);
     walkers.forEach((w, i) => { w.phase = i * 2.1; w.mood = { effort: 0.1, strain: 0.15, smile: i === 1 ? 0.4 : 0 }; w.run(PACE, 1); });
     let t = 0, over = false;
     this.skip = () => { if (!over) { over = true; this.skip = null; onEnd(); } };
@@ -215,7 +250,7 @@ export class Game {
     };
   }
 
-  startEvent(id: EventId, field: string[], difficulty: Difficulty, seed: number, c: Conditions) {
+  startEvent(id: EventId, field: string[], difficulty: Difficulty, seed: number, c: Conditions, o: StartOptions = {}) {
     this.clear();
     this.conditions = c;
     this.setConditions(c);
@@ -223,9 +258,16 @@ export class Game {
     this.stage.time = 0;
     this.hud = {
       event: id, phase: "ready", call: "", note: "", clock: null, place: null, speed: null, angle: null, sweet: null,
-      toLine: null, wind: null, tries: [], triesTotal: 0, standings: null,
+      toLine: null, wind: null, tries: [], triesTotal: 0, standings: null, card: null, replay: "",
     };
-    this.control = new CONTROLS[id]({
+    this.control = CONTROLS[id]({
+      skill: o.skill ?? FULL_SKILL, intro: o.intro ?? false, net: o.net, reel: this.reel,
+      replay: (r) => {
+        const from = Math.max(r.from, this.reel.oldest);
+        if (r.to - from < 0.3) return;
+        this.show = { ...r, from, t: from };
+        this.patch({ replay: r.label, call: "", note: "" }, true);
+      },
       stage: this.stage, field, difficulty, rng: makeRng(seed), build: this.cast.build, looks: this.looks,
       hud: (patch, now) => this.patch(patch, now),
       done: (r) => this.onDone(r),
@@ -287,8 +329,17 @@ export class Game {
     };
   }
 
-  input(action: Action, down: boolean) { if (!this.paused) this.control?.input(action, down); }
-  pointer(kind: "down" | "move" | "up", x: number, y: number) { if (!this.paused) this.control?.pointer?.(kind, x, y); }
+  input(action: Action, down: boolean) {
+    if (this.paused) return;
+    // Any press skips a replay. Releases still reach the event.
+    if (this.show && down) { this.endReplay(); return; }
+    this.control?.input(action, down);
+  }
+  pointer(kind: "down" | "move" | "up", x: number, y: number) {
+    if (this.paused) return;
+    if (this.show && kind === "down") { this.endReplay(); return; }
+    this.control?.pointer?.(kind, x, y);
+  }
 
   dispose() {
     cancelAnimationFrame(this.raf);

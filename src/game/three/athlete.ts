@@ -34,6 +34,9 @@ export function runPose(phase: number, k: number, lean = 0.12): Pose {
 export const CARRY: Partial<Pose> = { armR: 2.5, outR: -0.2, elbowR: 1.1 };
 export const DRAW_BACK: Partial<Pose> = { lean: 0.16, twist: -1.0, armR: 3.71, outR: -1.39, elbowR: 0.05, armL: 0.57, outL: 1.5, elbowL: 0.3, look: 0.8 };
 
+/** Recorded techniques set their own hands. */
+const TAKES = new Set<ActName>(["throw", "bow", "leap", "bound"]);
+
 const pair = () => ({ r: new THREE.Quaternion(), l: new THREE.Quaternion() });
 
 const THIGH = 0.45, SHIN = 0.45, ANKLE = 0.08;
@@ -94,10 +97,18 @@ export class Athlete {
   private human: Human | null = null;
   private gait: Gait = {
     legs: 0, arms: 0, phase: 0, speed: 0, lean: 0, acts: [], moving: false, airborne: false, lift: 0, look: 0,
-    effort: 0, strain: 0, smile: 0, gripR: 0.45, gripL: 0.45,
+    effort: 0, strain: 0, smile: 0, gripR: 0.45, gripL: 0.45, gaze: null,
   };
   /** Set from outside: 0 to 1. The face and breathing follow. */
   mood = { effort: 0, strain: 0, smile: 0 };
+  set onFoot(f: (() => void) | null) { if (this.human) this.human.onFoot = f; }
+  /** Tips the whole body sideways about the feet, as when leaning into a bend. Positive leans left. */
+  tip = 0;
+  /** What the athlete is watching. */
+  get gaze() { return this.gait.gaze; }
+  set gaze(at: THREE.Vector3 | null) { this.gait.gaze = at; }
+  /** Nobody runs quite like anyone else: step length, lean, and how hard the arms work. */
+  private style: { stride: number; lean: number; drive: number; roll: number };
   /** How closed each hand is when it is not set by a clip. 1 holds something. */
   grip = { R: 0.45, L: 0.45 };
   private driver: Driver = {
@@ -107,6 +118,8 @@ export class Athlete {
   private clock = Math.random() * 3;
 
   constructor(public nation: Nation, rand: () => number, build: Build = "men", official = false) {
+    const own = Math.random;
+    this.style = { stride: 0.95 + own() * 0.1, lean: (own() - 0.5) * 0.09, drive: (own() - 0.5) * 2.4, roll: (own() - 0.5) * 0.06 };
     const g = geos();
     const mat = (c: string, r = 0.65) => new THREE.MeshStandardMaterial({ color: c, roughness: r });
     const skin = mat(SKIN[Math.floor(rand() * SKIN.length)], 0.55);
@@ -127,6 +140,7 @@ export class Athlete {
       this.j[name] = o;
       return o;
     };
+    this.root.rotation.order = "YXZ";
     this.root.add(this.body);
     mesh(g.pelvis, shorts, this.body);
     this.body.add(this.torso);
@@ -214,6 +228,15 @@ export class Athlete {
     this.apply(dt);
   }
 
+  /** Hold a recorded technique at an exact moment. The clip's clock belongs to the caller. */
+  take(name: ActName, t: number, dt: number, rate = 30) {
+    this.clips(name, dt, rate);
+    for (const a of this.gait.acts) if (a.name === name) a.t = t;
+    this.blendTo(STAND, dt, rate);
+    this.gait.moving = true;
+    this.apply(dt);
+  }
+
   private blendTo(target: Pose, dt: number, rate: number) {
     const k = rate === Infinity ? 1 : 1 - Math.exp(-dt * rate);
     for (const key of KEYS) this.cur[key] += (target[key] - this.cur[key]) * k;
@@ -251,7 +274,7 @@ export class Athlete {
     }
     // Accelerating strides are short but as powerful as full speed
     const push = Math.max(0, Math.min(1, ((lean ?? 0.12) - 0.14) / 0.45));
-    this.phase += ((v / (strideLength(v) * (1 + 0.1 * push))) * Math.PI * 2) * dt;
+    this.phase += ((v / (strideLength(v) * (1 + 0.1 * push) * this.style.stride)) * Math.PI * 2) * dt;
     const k = Math.min(1, v / 10), ease = 1 - Math.exp(-dt * (upper ? 15 : 26));
     const target: Pose = { ...runPose(this.phase + 2, k, lean), ...upper };
     for (const key of KEYS) this.cur[key] += (target[key] - this.cur[key]) * ease;
@@ -259,16 +282,17 @@ export class Athlete {
     this.clips(null, dt, 9);
     g.moving = true;
     g.phase = this.phase;
-    g.speed = v + Math.max(0, 8.5 - v) * 0.75 * push;
+    g.speed = Math.max(0.5, v + (v > 5 ? this.style.drive : 0) + Math.max(0, 8.5 - v) * 0.75 * push);
     g.legs += (1 - g.legs) * blend;
     g.arms += ((upper ? 0 : 1) - g.arms) * blend;
-    g.lean += (Math.max(0, (lean ?? 0.12) - 0.12) - g.lean) * blend;
+    g.lean += (Math.max(0, (lean ?? 0.12) - 0.12) + (v > 3 ? this.style.lean : 0) - g.lean) * blend;
     this.apply(dt);
   }
 
   private apply(dt = 0) {
     const p = this.cur, j = this.j;
     this.clock += dt;
+    this.root.rotation.x = -this.tip;
     this.torso.rotation.set(p.side, p.twist, p.lean, "YZX");
     this.headJ.rotation.z = p.head;
     j.armR.rotation.set(-p.outR, 0, p.armR, "XZY");
@@ -309,10 +333,26 @@ export class Athlete {
     g.strain = m.strain;
     g.smile = m.smile;
     // Hands relax while a clip plays, and stay loosely curled in a run
-    const clip = Math.min(1, g.acts.reduce((s, a) => s + a.w, 0));
+    const clip = Math.min(1, g.acts.reduce((s, a) => s + (TAKES.has(a.name) ? 0 : a.w), 0));
     g.gripR = this.grip.R + (Math.min(this.grip.R, 0.3) - this.grip.R) * (this.grip.R > 0.8 ? 0 : clip);
     g.gripL = this.grip.L + (Math.min(this.grip.L, 0.3) - this.grip.L) * (this.grip.L > 0.8 ? 0 : clip);
     this.human!.update(d, g, dt, this.root);
+  }
+
+  save(out: Float32Array, at: number) {
+    this.root.position.toArray(out, at);
+    out[at + 3] = this.root.rotation.y;
+    out[at + 4] = this.root.rotation.x;
+    out[at + 5] = this.root.visible ? 1 : 0;
+    this.human?.save(out, at + 6);
+  }
+  load(from: Float32Array, a: number, b: number, k: number) {
+    const p = this.root.position, mix = (i: number) => from[a + i] + (from[b + i] - from[a + i]) * k;
+    p.set(mix(0), mix(1), mix(2));
+    this.root.rotation.y = mix(3);
+    this.root.rotation.x = mix(4);
+    this.root.visible = from[a + 5] > 0.5;
+    this.human?.load(from, a + 6, b + 6, k);
   }
 
   wearMedal(color: string) {

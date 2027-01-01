@@ -1,4 +1,10 @@
-import { driveOut, drawBow, javelinThrow, jumpFlightMove, jumpLanding, loose, nock } from "../src/game/three/moves";
+import { readEntry } from "../src/online/marks";
+import { Ghost, readMessage, Room, type Connect, type Member, type StartCall } from "../src/online/room";
+import { MEETS, WEEKS, addResult, cleanName, difficultyOf, enter, gain, isCareer, leaveMeet, meetThisWeek, newCareer, nextSeason, openEvents, skillOf, trainWeek } from "../src/game/career";
+import { hurdleAt, judgeJump } from "../src/game/hurdling";
+import { BAR_HEIGHTS, archGain } from "../src/game/physics";
+import { highJumpCards } from "../src/game/rivals";
+import { driveOut, flop, hurdleMove, jumpFlightMove, jumpLanding, onMat } from "../src/game/three/moves";
 import { strideLength } from "../src/game/three/human";
 import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
@@ -186,7 +192,7 @@ describe("people", () => {
 });
 
 describe("movement", () => {
-  const all = { driveOut, jumpFlightMove, jumpLanding, javelinThrow, nock, drawBow, loose };
+  const all = { driveOut, hurdleMove, jumpFlightMove, jumpLanding, flop, onMat };
   it.each(Object.entries(all))("%s flows without jumps", (_, m) => {
     let before = m(0);
     for (let t = 0; t <= 2; t += 0.005) {
@@ -211,5 +217,135 @@ describe("movement", () => {
     expect(steps(1.5)).toBeLessThan(2.4);
     expect(steps(11)).toBeGreaterThan(4.3);
     expect(steps(11)).toBeLessThan(5.2);
+  });
+});
+
+describe("career", () => {
+  const fresh = () => newCareer("Aiman", "MAS", "men", 0, 42);
+  const result = (event: "sprint" | "javelin", mark: number | null) => ({ event, rows: rank(event, [{ code: "MAS", mark }, { code: "JPN", mark: event === "sprint" ? 11 : 60 }]) });
+
+  it("trains, tires and rests", () => {
+    const a = trainWeek(fresh(), "speed");
+    expect(a.skills.speed).toBeGreaterThan(34);
+    expect(a.energy).toBe(76);
+    expect(a.week).toBe(2);
+    expect(trainWeek(a, "rest").energy).toBe(100);
+  });
+  it("learns more slowly when tired or already good", () => {
+    const c = fresh();
+    expect(gain({ ...c, energy: 20 }, "aim")).toBeLessThan(gain(c, "aim"));
+    expect(gain({ ...c, skills: { ...c.skills, aim: 90 } }, "aim")).toBeLessThan(gain(c, "aim"));
+  });
+  it("will not train through a competition week", () => {
+    const c = { ...fresh(), week: 3 };
+    expect(trainWeek(c, "speed")).toBe(c);
+  });
+  it("qualifies by mark, once, and only entered events count", () => {
+    let c = enter({ ...fresh(), week: 3 }, ["sprint", "javelin", "archery"]);
+    expect(c.meet!.entered).toHaveLength(2);
+    const ok = addResult(c, result("sprint", 10.9));
+    expect(ok.qualified).toBe(true);
+    c = ok.career;
+    expect(addResult(c, result("sprint", 9.9)).career).toBe(c);
+    expect(addResult(c, result("javelin", 60)).qualified).toBe(false);
+    expect(openEvents(c, MEETS[3])).toEqual(["sprint"]);
+  });
+  it("runs a whole season and into the next", () => {
+    let c = fresh(), guard = 0;
+    while (c.week <= WEEKS && guard++ < 50) c = meetThisWeek(c) ? leaveMeet(c) : trainWeek(c, c.energy < 40 ? "rest" : "speed");
+    expect(c.week).toBe(13);
+    const n = nextSeason(c);
+    expect([n.season, n.week, n.qualified.length]).toEqual([2, 1, 0]);
+    expect(difficultyOf(n, MEETS[3])).toBe("hard");
+  });
+  it("keeps abilities in a playable range", () => {
+    for (const s of [0, 34, 100]) for (const energy of [0, 100]) {
+      const k = skillOf({ ...fresh(), energy, skills: { speed: s, start: s, spring: s, power: s, aim: s } });
+      for (const v of Object.values(k)) { expect(v).toBeGreaterThan(0.6); expect(v).toBeLessThan(1.4); }
+    }
+  });
+  it("accepts real names and refuses markup", () => {
+    for (const n of ["Aiman", "Siti Nur", "O'Brien", "李小龙", "José-Luis"]) expect(cleanName(n)).toBe(n);
+    for (const n of ["", "A", "<b>x</b>", "x".repeat(30), "123", "a@b.co"]) expect(cleanName(n)).toBeNull();
+  });
+  it("refuses a broken save", () => {
+    expect(isCareer(fresh())).toBe(true);
+    for (const x of [null, {}, { ...fresh(), code: "XXX" }, { ...fresh(), skills: {} }, { ...fresh(), week: "3" }]) expect(isCareer(x)).toBe(false);
+  });
+});
+
+describe("new events", () => {
+  it("rewards jumping near the strip", () => {
+    expect(judgeJump(2.1).kind).toBe("clean");
+    expect(judgeJump(2.1).keep).toBeGreaterThan(judgeJump(1.4).keep);
+    expect([judgeJump(5).kind, judgeJump(3.2).kind, judgeJump(0.8).kind]).toEqual(["hop", "early", "late"]);
+  });
+  it("places the last hurdle before the finish", () => {
+    expect(hurdleAt("men", 9)).toBeCloseTo(100 - 14.02, 1);
+    expect(hurdleAt("women", 9)).toBeCloseTo(100 - 10.5, 1);
+  });
+  it("splits high jump ties on misses", () => {
+    expect(rank("highjump", [{ code: "A", mark: 2.1, misses: 3 }, { code: "B", mark: 2.1, misses: 1 }]).map((r) => r.code)).toEqual(["B", "A"]);
+  });
+  it("gives every high jumper a consistent card", () => {
+    for (const c of highJumpCards(makeRng(3), 7, [...BAR_HEIGHTS.medium], "medium")) {
+      expect(c.missesAt.slice(0, c.cleared.length).every((m) => m < 3)).toBe(true);
+      if (c.missesAt.length > c.cleared.length) expect(c.missesAt.at(-1)).toBe(3);
+    }
+  });
+  it("pays for a well-timed arch", () => {
+    expect(archGain(0.45)).toBeGreaterThan(archGain(0.35));
+    expect(archGain(null)).toBe(0);
+    expect(archGain(0.9)).toBe(0);
+  });
+});
+
+describe("online", () => {
+  const device = "3f2b8c1e-8a4d-4f6b-9c2e-1a2b3c4d5e6f";
+  const entry = { event: "sprint", build: "men", name: "Aiman", country: "MAS", mark: 10.42, device };
+  it("accepts a real mark", () => expect(readEntry(entry)).toEqual(entry));
+  it("refuses impossible or malformed marks", () => {
+    for (const bad of [{ mark: 5 }, { mark: 10.421 }, { mark: "10" }, { mark: NaN }, { event: "swim" }, { build: "x" }, { country: "XXX" }, { name: "<img>" }, { name: "sh1t face" , mark: 1 }, { device: "1" }, { event: "archery", mark: 30.5 }])
+      expect(readEntry({ ...entry, ...bad })).toBeNull();
+    for (const x of [null, 1, "a", []]) expect(readEntry(x)).toBeNull();
+  });
+  it("keeps a friend moving forward and smooth", () => {
+    const g = new Ghost();
+    for (let c = 0; c <= 3; c += 0.1) g.take(c, c * 8, 8);
+    g.take(1, 2, 8);
+    let last = 0;
+    for (let c = 0; c < 8; c += 0.016) { const { x } = g.at(c); expect(x).toBeGreaterThanOrEqual(last - 0.9); last = x; }
+    expect(g.at(20).x).toBeLessThan(33);
+    g.take(3.2, 25.6, 8, 11.1);
+    expect(g.time).toBe(11.1);
+  });
+  it("gives every browser the same rivals and each friend their own country", () => {
+    const bus: { on: Parameters<Connect>[2]; me: Member }[] = [];
+    const connect: Connect = (_c, me, on) => {
+      const self = { on, me };
+      bus.push(self);
+      queueMicrotask(() => bus.forEach((b) => b.on.members(bus.map((x) => x.me))));
+      return { send: (m) => bus.forEach((b) => b !== self && b.on.message(JSON.parse(JSON.stringify(m)))), close: () => {} };
+    };
+    const a = new Room("ABCDE", { id: "a", name: "Aiman", country: "MAS", joined: 1 }, connect), b = new Room("ABCDE", { id: "b", name: "Mei", country: "MAS", joined: 2 }, connect);
+    return Promise.resolve().then(() => {
+      let got: StartCall | null = null;
+      b.onStart = (c) => { got = c; };
+      b.start("sprint", "men", false);
+      a.onStart = () => {};
+      expect(a.host).toBe(true);
+      a.start("hurdles", "women", true);
+      const ra = a.join(got!), rb = b.join(got!);
+      expect(new Set(ra.field).size).toBe(8);
+      expect([...ra.field].sort()).toEqual([...rb.field].sort());
+      const time = (r: typeof ra, code: string) => r.net.racers[r.field.indexOf(code) - 1].time;
+      for (const code of ra.field.slice(2)) expect(time(ra, code)).toBe(time(rb, code));
+      ra.net.report(2, 14, 8, undefined);
+      ra.net.report(13, 100, 8, 13.01);
+      expect(time(rb, ra.field[0])).toBe(13.01);
+    });
+  });
+  it("ignores messages that are not what they claim", () => {
+    for (const x of [null, {}, { kind: "run", from: "a", race: 1, c: 1, x: 9999, v: 1 }, { kind: "start", from: "a", call: { event: "sprint", build: "men", seed: 1, runners: [{ id: "a", name: "<b>", country: "MAS" }] } }]) expect(readMessage(x)).toBeNull();
   });
 });

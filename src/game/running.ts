@@ -14,7 +14,8 @@ export class Runner {
   cadence = 0;
   private lastFoot: "left" | "right" | null = null;
 
-  constructor(private accelTime = 1.25) {}
+  /** `top` is this athlete's own limit in metres per second. */
+  constructor(private accelTime = 1.25, private top = TOP_SPEED) {}
 
   /** Returns false when the same foot is used twice, which breaks the rhythm. */
   step(foot: "left" | "right"): boolean {
@@ -28,7 +29,7 @@ export class Runner {
   }
 
   get targetSpeed(): number {
-    return TOP_SPEED * (1 - Math.exp(-this.cadence / 3.4));
+    return this.top * (1 - Math.exp(-this.cadence / 3.4));
   }
 
   update(dt: number) {
@@ -44,8 +45,16 @@ export class Runner {
   }
 }
 
+/** Anyone in the next lane: a rival, or a friend over the network. `time` stays null until a friend finishes. */
+export interface Racer {
+  time: number | null;
+  /** A friend who was disqualified or lost the connection, and will not finish. */
+  gone?: boolean;
+  at(clock: number): { x: number; v: number };
+}
+
 /** A rival's race, solved so they cross 100 m at exactly `time`. */
-export class RivalRun {
+export class RivalRun implements Racer {
   private vmax: number;
   private tau = 1.25;
   constructor(public time: number, public reaction: number, private distance = 100) {
