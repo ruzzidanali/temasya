@@ -6,9 +6,10 @@ import { between } from "../rng";
 import { RivalRun, Runner, TOP_SPEED } from "../running";
 import { formatMark, rank } from "../scoring";
 import type { Action, ResultRow } from "../types";
-import { Athlete, POSES, runPose } from "./athlete";
+import { Athlete, POSES, STAND, type Pose } from "./athlete";
 import { withPlayerFirst, type EventControl, type Setup } from "./control";
 import { laneZ } from "./layout";
+import { DIP, DRIVE_TIME, driveOut } from "./moves";
 import { Official } from "./officials";
 
 const PLAYER_LANE = 3;
@@ -31,6 +32,11 @@ export class Sprint implements EventControl {
   private starter: Official;
   private sent = false;
   private rows: ResultRow[] = [];
+  /** Crouches fitted to each body: on your marks, and set. */
+  private low: Pose[];
+  private high: Pose[];
+  /** When each athlete left the blocks. */
+  private left: (number | null)[] = [];
 
   /** Floats over your athlete so you can find them in the pack. */
   private marker = new THREE.Mesh(new THREE.OctahedronGeometry(0.13).scale(1, 1.5, 1), new THREE.MeshBasicMaterial({ color: "#F6B319", toneMapped: false }));
@@ -42,6 +48,8 @@ export class Sprint implements EventControl {
     const others = [4, 2, 5, 1, 6, 0, 7];
     this.lanes = [PLAYER_LANE, ...others];
     this.athletes.forEach((a) => s.stage.scene.add(a.root));
+    this.low = this.athletes.map((a) => a.touchDown(POSES.marks));
+    this.high = this.athletes.map((a) => a.touchDown(POSES.set));
     this.rivals = sprintTimes(s.rng, s.field.length - 1, s.difficulty).map((time) => new RivalRun(time, between(s.rng, 0.13, 0.22)));
     s.stage.stadium.blocks.visible = true;
     this.marks(true);
@@ -53,6 +61,7 @@ export class Sprint implements EventControl {
     this.t = 0;
     this.clock = 0;
     this.runner = new Runner();
+    this.left = this.athletes.map(() => null);
     this.setFor = between(rng, 1.3, 2.6);
     this.athletes.forEach((a, i) => a.root.position.set(-0.5, 0, laneZ(this.lanes[i])));
     stage.excitement = 0.15;
@@ -124,7 +133,13 @@ export class Sprint implements EventControl {
     this.marker.visible = this.phase !== "over";
 
     if (this.phase === "marks" || this.phase === "set" || this.phase === "recall") {
-      this.athletes.forEach((a) => a.to(this.phase === "set" ? POSES.set : POSES.marks, dt, this.phase === "set" ? 7 : 10));
+      this.athletes.forEach((a, i) => {
+        a.grip.R = a.grip.L = 0.12;
+        a.mood = { effort: 0.12, strain: 0.25, smile: 0 };
+        // Nobody rises to the set position at quite the same moment
+        const up = this.phase === "set" && this.t > 0.04 + ((i * 7) % 5) * 0.035;
+        a.to(up ? this.high[i] : this.low[i], dt, up ? 6 : 10);
+      });
       stage.shadowAt(0, z);
       if (this.phase === "recall" && this.t > 2) this.marks();
       else if (this.phase === "marks" && this.t > 2.1) {
@@ -159,21 +174,27 @@ export class Sprint implements EventControl {
       this.finish(null);
     }
 
+    const winner = this.rows[0]?.code;
     this.athletes.forEach((a, i) => {
-      if (i === 0) {
-        if (disqualified) { a.to(POSES.spent, dt, 5); return; }
-        a.root.position.x = this.runner.x - 0.5;
-        if (this.clock < 0.25) { a.phase = 1.3; a.to(POSES.set, dt); }
-        else if (this.dipped && this.mark === null) { a.phase += 9 * dt; a.to({ ...runPose(a.phase, 0.9), lean: -0.7, armR: -1, armL: -1 }, dt, 22); }
-        else if (this.mark !== null && this.runner.v < 2) a.to(stage.excitement === 1 ? POSES.cheer : POSES.spent, dt, 5);
-        else a.run(this.runner.v, dt, 0.1 + 0.75 * Math.exp(-this.runner.x / 9));
+      const me = i === 0, r = me ? null : this.rivals[i - 1].at(this.clock);
+      if (me && disqualified) { a.mood = { effort: 0, strain: 0.15, smile: 0 }; a.to(STAND, dt); return; }
+      const x = r ? Math.min(r.x, 115 + ((i * 5) % 4)) : this.runner.x, v = r ? (x < r.x ? 0 : r.v) : this.runner.v;
+      const racing = x < 100;
+      a.root.position.x = x - 0.5;
+      a.grip.R = a.grip.L = 0.3;
+      a.mood = { effort: Math.min(1, 0.1 + x / 90), strain: racing ? Math.min(0.9, 0.35 + x / 130) : 0.25, smile: 0 };
+      if (v < 0.05 && x < 1) { a.to(this.high[i], dt); return; }
+      const since = this.clock - (this.left[i] ??= this.clock);
+      if (since < DRIVE_TIME) { a.follow(driveOut, since, dt, 30); a.phase = Math.PI * 0.92; return; }
+      // Lean at the line. Rivals do it too.
+      const dip = me ? this.dipped && this.mark === null : x > 98.4 && x < 100.3;
+      if (dip) { a.run(v, dt, 0.12, DIP); return; }
+      if (!racing && v < 1.9) {
+        const mine = me ? stage.excitement === 1 : this.phase === "over" && this.s.field[i] === winner;
+        if (mine) { a.mood = { effort: 0.5, strain: 0, smile: 1 }; a.play("cheer", dt, 4); } else a.to(POSES.spent, dt, 3.2);
         return;
       }
-      const r = this.rivals[i - 1].at(this.clock);
-      a.root.position.x = Math.min(r.x, 117 + (i % 3)) - 0.5;
-      if (r.v < 0.05 && r.x < 1) a.to(POSES.set, dt);
-      else if (r.v < 1.5 && r.x > 100) a.to(POSES.spent, dt, 5);
-      else a.run(r.v, dt, 0.1 + 0.75 * Math.exp(-r.x / 9));
+      a.run(v, dt, 0.1 + 0.72 * Math.exp(-x / 10));
     });
 
     const px = this.runner.x;

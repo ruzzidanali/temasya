@@ -51,5 +51,6 @@ If the model files can't load, the game still runs with simple built-in athletes
 
 ## Credits
 
-- People: [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox) avatars and cheering animations, MIT licence (`public/people/LICENSE-rocketbox.md`). Kits were recoloured, bodies and faces recombined, and the crowd sheet rendered from them.
-- Running animations: Universal Animation Library by [Quaternius](https://quaternius.com), CC0 1.0.
+- People: [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox) avatars and motion capture (walking, running, resting, celebrating, crowd), MIT licence (`public/people/LICENSE-rocketbox.md`). Kits were recoloured, bodies and faces recombined, and the crowd sheet rendered from them.
+- Hand and finger poses: Universal Animation Library by [Quaternius](https://quaternius.com), CC0 1.0.
+- Sprint legs, block start, long jump, javelin and archery technique: made for this game in `src/game/three/moves.ts`.

@@ -5,15 +5,18 @@ import { makeRng } from "../rng";
 import type { Action, Difficulty, EventId, EventResult, Hud, ResultRow } from "../types";
 import type { Conditions } from "./ambience";
 import { Archery } from "./archery";
-import { Athlete, POSES, STAND } from "./athlete";
+import { Athlete, STAND } from "./athlete";
 import type { EventControl } from "./control";
-import type { Build } from "./human";
+import type { ActName, Build } from "./human";
 import { Javelin, LongJump } from "./field";
 import { LockerRoom, Tunnel } from "./interior";
 import { laneZ, PODIUM } from "./layout";
 import { FlagRaising } from "./officials";
 import { Sprint } from "./sprint";
 import { Stage } from "./stage";
+
+/** Walking speed on the way to the track. */
+const PACE = 1.5;
 
 const CONTROLS = { sprint: Sprint, longjump: LongJump, javelin: Javelin, archery: Archery };
 
@@ -117,7 +120,15 @@ export class Game {
     stage.cut();
     stage.shadowAt(0, 0);
     me.to(STAND, 1, Infinity);
-    this.idle = (dt) => { t += dt; place(); me.to(STAND, dt); };
+    // Loosen up between stretches of just standing there
+    const routine: [ActName, number][] = [["idle", 5], ["loose", 4.4], ["idle", 4], ["shake", 3.6], ["idle", 5], ["stretch", 6.5]];
+    let step = 0, left = routine[0][1];
+    this.idle = (dt) => {
+      t += dt;
+      place();
+      if ((left -= dt) < 0) { step = (step + 1) % routine.length; left = routine[step][1]; }
+      me.play(routine[step][0], dt, 4);
+    };
   }
 
   /** The walk from the tunnel to the track. Calls `onEnd` once, when finished or skipped. */
@@ -128,12 +139,12 @@ export class Game {
     this.props.push(new Tunnel(stage.scene, c.time));
     const walkers = [this.cameo(field[0], 0, 0.1, 0), this.cameo(field[1], -1.7, -0.95, 0), this.cameo(field[2], -2.5, 0.95, 0), this.cameo(field[3], -3.7, -0.3, 0)];
     const start = walkers.map((w) => w.root.position.x);
-    walkers.forEach((w, i) => { w.phase = i * 2.1; w.run(1.75, 1); });
+    walkers.forEach((w, i) => { w.phase = i * 2.1; w.mood = { effort: 0.1, strain: 0.15, smile: i === 1 ? 0.4 : 0 }; w.run(PACE, 1); });
     let t = 0, over = false;
     this.skip = () => { if (!over) { over = true; this.skip = null; onEnd(); } };
     const place = () => {
-      const x = 4 + t * 1.75, wide = stage.camera.aspect > 1;
-      walkers.forEach((w, i) => { w.root.position.x = start[i] + 4 + t * 1.75; });
+      const x = 4 + t * PACE, wide = stage.camera.aspect > 1;
+      walkers.forEach((w, i) => { w.root.position.x = start[i] + 4 + t * PACE; });
       stage.shadowAt(x, 0);
       if (t < 3.1) {
         stage.camPos.set(x + 3.1 - t * 0.12, 1.42, 0.75);
@@ -153,7 +164,7 @@ export class Game {
       t += dt;
       place();
       if (before < 3.1 && t >= 3.1) stage.cut();
-      walkers.forEach((w) => w.run(1.75, dt));
+      walkers.forEach((w) => w.run(PACE, dt));
       stage.excitement = 0.05 + 0.6 * Math.max(0, (t - 1.5) / 5);
       if (t > 6.6) this.skip?.();
     };
@@ -194,7 +205,7 @@ export class Game {
       if (cut) stage.cut();
     };
     place(true);
-    this.extras.forEach((a) => a.run(9, 0.1));
+    this.extras.forEach((a) => { a.grip = { R: 0.3, L: 0.3 }; a.mood = { effort: 0.6, strain: 0.65, smile: 0 }; a.run(9, 0.1); });
     this.idle = (dt) => {
       if (calm) return;
       t += dt * 0.55;
@@ -268,8 +279,10 @@ export class Game {
       t += dt;
       place();
       this.extras.forEach((a, i) => {
-        const p = top[i].code === player || i === 0 ? POSES.cheer : POSES.wave;
-        a.to({ ...p, armR: p.armR + Math.sin(t * 7 + i) * 0.12, armL: p.armL + Math.sin(t * 7 + i + 1) * (p === POSES.cheer ? 0.12 : 0) }, dt, 6);
+        // The winner celebrates first. The others clap, then wave to the stands.
+        const act: ActName = i === 0 ? (t % 16 < 9 ? "cheer" : "wave") : (t + i * 2) % 9 < 3.6 ? "clap" : i === 1 ? "greet" : "wave";
+        a.mood = { effort: 0.1, strain: 0, smile: i === 0 || top[i].code === player ? 1 : 0.6 };
+        a.play(act, dt, 4);
       });
     };
   }

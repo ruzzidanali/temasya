@@ -10,6 +10,7 @@ import type { Action, ResultRow } from "../types";
 import { Athlete, CARRY, DRAW_BACK, POSES, STAND } from "./athlete";
 import { floor2, withPlayerFirst, type EventControl, type Setup } from "./control";
 import { JAVELIN, JUMP } from "./layout";
+import { javelinThrow, jumpFlightMove, jumpLanding, RELEASE } from "./moves";
 import { Official } from "./officials";
 
 const ROUNDS = 3;
@@ -28,6 +29,8 @@ abstract class RunUpEvent implements EventControl {
   private judge: Official;
   private rows: ResultRow[] = [];
   private sent = false;
+  /** Whether the last attempt was the best so far. */
+  protected pleased = false;
 
   protected abstract readonly id: "longjump" | "javelin";
   protected abstract readonly title: string;
@@ -69,6 +72,7 @@ abstract class RunUpEvent implements EventControl {
     stage.wind = this.wind;
     stage.excitement = 0.18;
     this.player.airborne = false;
+    this.player.mood = { effort: 0.15 + this.marks.length * 0.08, strain: 0.1, smile: 0 };
     this.player.root.position.set(this.start, 0, this.z);
     this.player.to(STAND, 1, Infinity);
     this.onRound();
@@ -111,6 +115,7 @@ abstract class RunUpEvent implements EventControl {
   private foul(call: string, note: string) {
     this.phase = "foul";
     this.t = 0;
+    this.player.mood = { effort: 0.5, strain: 0.45, smile: 0 };
     this.marks.push(null);
     this.judge.signal(false);
     this.s.stage.excitement = 0.1;
@@ -126,6 +131,7 @@ abstract class RunUpEvent implements EventControl {
     this.phase = "landed";
     this.t = 0;
     const pb = previous === null || mark > previous;
+    this.pleased = pb && mark > 0;
     const off = this.angle < this.sweet[0] ? "A higher angle would go further" : this.angle > this.sweet[1] ? "A lower angle would go further" : "Good angle";
     this.s.stage.excitement = pb ? 1 : 0.5;
     this.s.stage.stadium.setBoard(this.title, formatMark(this.id, mark));
@@ -158,6 +164,7 @@ abstract class RunUpEvent implements EventControl {
       if (left < 0) this.foul("Foul", `${this.verb} before the line`);
       else {
         this.runCamera();
+        this.player.mood = { effort: Math.min(0.7, 0.15 + this.runner.x / 70), strain: 0.25 + (this.runner.v / TOP_SPEED) * 0.6, smile: 0 };
         stage.excitement = 0.2 + (this.runner.v / TOP_SPEED) * 0.35;
         const note = this.phase === "hold" ? "Release" : left < 9 ? "Hold now" : "";
         hud({ speed: this.runner.v / TOP_SPEED, toLine: left, angle: this.phase === "hold" ? this.angle : null, note });
@@ -183,6 +190,9 @@ abstract class RunUpEvent implements EventControl {
 
   dispose() { this.player.dispose(); this.judge.dispose(); }
 }
+
+/** How far the hips trail the heels at landing. */
+const LAG = 0.74;
 
 export class LongJump extends RunUpEvent {
   protected readonly id = "longjump";
@@ -227,28 +237,55 @@ export class LongJump extends RunUpEvent {
     const a = this.player, { stage } = this.s, f = this.flight;
     if (this.phase === "flight") {
       const t = Math.min(this.t, f.time), u = t / f.time;
-      a.root.position.set(this.from + f.vx * t - 0.5 * u, f.vy * t - 4.905 * t * t, this.z);
-      a.to(u < 0.22 ? POSES.takeoff : u < 0.58 ? POSES.hang : POSES.pike, dt, 13);
+      a.root.position.set(this.from + f.vx * t - LAG * u, f.vy * t - 4.905 * t * t, this.z);
+      a.follow(jumpFlightMove, u, dt, 26);
+      a.grip.R = a.grip.L = 0.15;
+      a.mood = { effort: 0.5, strain: 1, smile: 0 };
       stage.ease = 5;
       stage.camPos.set(JUMP.board + 4.6, 1.7, this.z + 7.6);
       stage.camLook.set(a.root.position.x + 0.8, 1.1, this.z);
       stage.fov = 44;
     } else if (this.phase === "landed") {
-      if (this.t <= dt) {
+      const t = this.t;
+      if (t <= dt) {
         stage.burst(new THREE.Vector3(this.from + f.distance, 0.05, this.z), ["#EBD3A0", "#DDBF83", "#F6E6BF"], 130, "sand");
         sound.thud();
       }
-      if (this.t < 1.1) { a.root.position.y += (-0.76 - a.root.position.y) * Math.min(1, dt * 12); a.to(POSES.sit, dt, 14); }
-      else { a.airborne = false; a.root.position.y = 0; a.to(stage.excitement === 1 ? POSES.cheer : STAND, dt, 9); }
-      stage.camPos.set(a.root.position.x + 2.6, 1.6, this.z + 5);
-      stage.camLook.set(a.root.position.x, 0.9, this.z);
+      a.airborne = false;
+      if (t < 1.25) {
+        // The heels stay in the sand while the hips swing over them
+        a.root.position.set(this.from + f.distance - LAG + 0.95 * THREE.MathUtils.smoothstep(t, -0.1, 0.95), 0, this.z);
+        a.follow(jumpLanding, t, dt, 24);
+      } else this.react(dt);
+      stage.camPos.set(a.root.position.x + 2.9, 1.6, this.z + 4.6);
+      stage.camLook.set(a.root.position.x, 0.95, this.z);
       stage.ease = 2;
-    } else if (this.phase !== "table" && this.phase !== "over") {
+    } else if (this.phase === "table" || this.phase === "over") {
+      if (this.marks.at(-1) === null) { a.root.position.x = this.x; a.to(STAND, dt, 5); } else this.react(dt);
+    } else {
+      a.grip.R = a.grip.L = 0.35;
       a.root.position.x = this.x;
-      if (this.phase === "ready") a.to(POSES.ready, dt, 6);
-      else a.run(this.runner.v, dt, 0.06 + 0.3 * Math.exp(-this.runner.x / 9));
+      if (this.phase === "ready") {
+        // Rock from the back foot to the front, as jumpers do before they go
+        this.rock += dt;
+        const s = Math.sin(this.rock * 2.1);
+        a.root.position.x += s * 0.11 - 0.08;
+        a.follow(() => ({ ...POSES.ready, lean: -0.2 - s * 0.12, head: 0.15 + s * 0.06, armR: -0.1 - s * 0.35, armL: 0.25 + s * 0.35, toeL: 0.3 + s * 0.25, toeR: -0.1 + s * 0.08 }), 0, dt, 5);
+      } else a.run(this.runner.v, dt, 0.08 + 0.4 * Math.exp(-this.runner.x / 9));
     }
   }
+
+  /** Walk out of the sand, celebrating a best. */
+  private react(dt: number) {
+    const a = this.player;
+    a.grip.R = a.grip.L = 0.4;
+    a.mood = this.pleased ? { effort: 0.35, strain: 0, smile: 1 } : { effort: 0.45, strain: 0.3, smile: 0 };
+    if (this.pleased) { a.play("joy", dt, 5); return; }
+    if (this.phase !== "landed" && this.t > 0.6) { a.to(STAND, dt, 5); return; }
+    a.root.position.x += 1.25 * dt;
+    a.run(1.25, dt);
+  }
+  private rock = 0;
 
   dispose() { super.dispose(); this.s.stage.stadium.jump.visible = false; }
 }
@@ -268,6 +305,9 @@ export class Javelin extends RunUpEvent {
   private from = 0;
   private hand = new THREE.Vector3();
   private old: THREE.Group[] = [];
+  private away = false;
+  /** From the line of flight to the hand, closed over the first moments. */
+  private offset = new THREE.Vector3();
 
   constructor(s: Setup) {
     super(s, "javelin");
@@ -288,10 +328,17 @@ export class Javelin extends RunUpEvent {
   protected launch() {
     this.state = P.javelinLaunch(this.runner.v, this.angle);
     this.from = this.x;
-    sound.whoosh();
+    this.away = false;
   }
 
   protected fly(dt: number) {
+    // The arm takes a moment to whip through before the spear leaves the hand
+    if (this.t < RELEASE) return null;
+    if (!this.away) {
+      this.away = true;
+      sound.whoosh();
+      this.offset.copy(this.spear.position).sub(new THREE.Vector3(this.from, this.state.y, this.z));
+    }
     const steps = Math.max(1, Math.ceil(dt * 120));
     for (let i = 0; i < steps && this.state.y > 0; i++) this.state = P.javelinStep(this.state, this.wind, dt / steps);
     return this.state.y <= 0 ? this.from + this.state.x - this.line : null;
@@ -307,13 +354,27 @@ export class Javelin extends RunUpEvent {
   protected show(dt: number) {
     const a = this.player, { stage } = this.s, st = this.state;
     const thrown = this.phase === "flight" || this.phase === "landed" || ((this.phase === "table" || this.phase === "over") && this.marks.at(-1) !== null);
+    if (this.phase === "ready") this.since = 0; else this.since += dt;
+    if (this.phase === "flight" && this.t <= dt) this.since = 0;
     if (thrown) {
-      this.spear.position.set(this.from + st.x, Math.max(st.y, 0), this.z);
-      this.spear.rotation.z = Math.atan2(st.vy, st.vx);
+      const t = this.since;
+      // Block hard on the left leg, then a step to save it before the line
+      a.root.position.x = Math.min(this.line - 0.55, a.root.position.x + this.runner.v * dt * (t < RELEASE ? 0.62 : 0.5 * Math.exp(-(t - RELEASE) * 3.6)));
+      if (t < 1.7) a.follow(javelinThrow, t, dt, t < 0.05 ? 24 : 48);
+      else if (this.phase !== "flight" && this.pleased) a.play("joy", dt, 5);
+      else a.to(STAND, dt, 4);
+      a.grip.R = t < RELEASE ? 0.95 : 0.2;
+      a.grip.L = 0.4;
+      a.mood = t < 0.5 ? { effort: 0.6, strain: 1, smile: 0 } : { effort: 0.5, strain: 0.1, smile: this.phase !== "flight" && this.pleased ? 1 : 0 };
+    }
+    if (thrown && this.away) {
+      const near = Math.exp(-(this.since - RELEASE) * 9);
+      this.spear.position.set(this.from + st.x, Math.max(st.y, 0), this.z).addScaledVector(this.offset, near);
+      const aim = Math.atan2(st.vy, st.vx);
+      // It flexes for an instant, then sails. In the ground it stays as it struck.
+      this.spear.rotation.z += (aim - this.spear.rotation.z) * Math.min(1, dt * 22);
       if (this.phase === "flight") {
-        a.to(POSES.javelinThrow, dt, this.t < 0.3 ? 24 : 6);
-        a.root.position.x = Math.min(this.line - 0.4, a.root.position.x + this.runner.v * dt * Math.exp(-this.t * 6));
-        if (this.t > 0.22) {
+        if (this.since > RELEASE + 0.3) {
           stage.camPos.set(this.from + st.x - 10, Math.max(2.4, st.y + 1.2), this.z + 5.5);
           stage.camLook.copy(this.spear.position).add(new THREE.Vector3(3, 0, 0));
           stage.ease = 6;
@@ -321,20 +382,33 @@ export class Javelin extends RunUpEvent {
         }
       } else if (this.phase === "landed") {
         if (this.t <= dt) { sound.thud(); stage.burst(this.spear.position, ["#5B3F25", "#3F9A4B", "#7A5A35"], 30, "sand"); }
+        // The tail quivers after it sticks
+        this.spear.rotation.z = aim + Math.sin(this.t * 62) * 0.045 * Math.exp(-this.t * 5);
         stage.camPos.set(this.from + st.x - 5, 1.6, this.z + 4.2);
         stage.ease = 2.5;
       }
       return;
     }
-    a.root.position.x = Math.min(this.x, this.line + 3);
-    if (this.phase === "ready") a.to({ ...POSES.ready, ...CARRY }, dt, 6);
-    else if (this.phase === "hold") a.run(this.runner.v, dt, 0, DRAW_BACK);
-    else a.run(this.runner.v, dt, 0.06, CARRY);
+    if (!thrown) {
+      a.grip.R = 0.95;
+      a.grip.L = 0.4;
+      a.root.position.x = Math.min(this.x, this.line + 3);
+      // The spear bobs with the stride
+      const bob = Math.sin(a.phase * 2) * 0.05 * Math.min(1, this.runner.v / 6);
+      if (this.phase === "ready") a.follow(() => ({ ...POSES.ready, ...CARRY, lean: -0.05, side: Math.sin(this.ready) * 0.03, head: 0.05 }), 0, dt, 6);
+      else if (this.phase === "hold") a.run(this.runner.v, dt, 0, DRAW_BACK);
+      else if (this.runner.v < 0.25) a.follow(() => ({ ...STAND, ...CARRY }), 0, dt, 5);
+      else a.run(this.runner.v, dt, 0.06, { ...CARRY, armR: CARRY.armR! + bob, twist: Math.sin(a.phase + 2) * 0.1, armL: Math.sin(a.phase + 2) * 0.75, elbowL: 1.25 });
+      this.ready += dt * 2;
+    }
     a.hand("R", this.hand);
     this.spear.position.copy(this.hand);
-    const want = this.phase === "hold" ? THREE.MathUtils.degToRad(this.angle) : 0.12;
+    const want = this.phase === "hold" || thrown ? THREE.MathUtils.degToRad(this.angle) : 0.12;
     this.spear.rotation.z += (want - this.spear.rotation.z) * Math.min(1, dt * 14);
   }
+  private ready = 0;
+  /** Seconds since the throw began. */
+  private since = 0;
 
   dispose() {
     super.dispose();

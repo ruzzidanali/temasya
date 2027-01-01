@@ -6,9 +6,10 @@ import { archeryArrows } from "../rivals";
 import { between } from "../rng";
 import { rank } from "../scoring";
 import type { Action, ResultRow } from "../types";
-import { Athlete, POSES } from "./athlete";
+import { Athlete } from "./athlete";
 import { withPlayerFirst, type EventControl, type Setup } from "./control";
 import { ARCHERY as A } from "./layout";
+import { drawBow, loose, nock } from "./moves";
 
 const ARROWS = 6;
 const WIND = { easy: 2, medium: 3.5, hard: 5 };
@@ -136,13 +137,24 @@ export class Archery implements EventControl {
     this.t += dt;
     stage.shadowAt(A.archer, A.z);
 
-    this.player.to(this.phase === "draw" ? POSES.bowDraw : this.phase === "flight" ? POSES.bowLoose : POSES.bowRest, dt, 9);
-    this.player.hand("L", this.hand);
+    const p = this.player, up = this.phase === "draw" || this.phase === "flight";
+    p.grip.L = 0.85;
+    p.grip.R = up && this.phase === "draw" ? 0.7 : 0.4;
+    p.mood = { effort: 0.06, strain: this.phase === "draw" ? 0.25 : 0.05, smile: 0 };
+    if (this.phase === "draw") p.follow(drawBow, this.t, dt, 30);
+    else if (this.phase === "flight" || this.phase === "scored") p.follow(loose, this.phase === "flight" ? this.t : 1, dt, 30);
+    else p.follow(nock, this.phase === "ready" ? this.t : 0, dt, 9);
+    p.hand("L", this.hand);
     this.bow.position.copy(this.hand);
-    this.bow.rotation.z = this.phase === "draw" || this.phase === "flight" ? 0 : -0.5;
+    this.bow.rotation.z += ((up ? 0 : -0.5) - this.bow.rotation.z) * Math.min(1, dt * 14);
+    // The string follows the fingers, then snaps straight
+    const string = this.bow.userData.string as THREE.BufferAttribute;
+    if (this.phase === "draw" && this.t > 0.14) { p.hand("R", this.hand); this.bow.updateMatrixWorld(); this.bow.worldToLocal(this.hand); string.setXYZ(1, Math.min(-0.3, this.hand.x), this.hand.y, this.hand.z); }
+    else string.setXYZ(1, -0.3, 0, this.phase === "flight" ? Math.sin(this.t * 190) * 0.03 * Math.exp(-this.t * 14) : 0);
+    string.needsUpdate = true;
 
     if (this.phase === "draw") {
-      if (this.t > 0.22) this.player.root.visible = this.bow.visible = false;
+      if (this.t > 0.36) this.player.root.visible = this.bow.visible = false;
       const step = 0.42 * dt;
       this.moveAim((Number(this.keys.has("right")) - Number(this.keys.has("left"))) * step, (Number(this.keys.has("up")) - Number(this.keys.has("down"))) * step);
       const [sx, sy] = P.swayAt(this.t, this.seed);
@@ -213,8 +225,10 @@ function makeBow() {
     [[-0.3, 0.86], [-0.16, 0.78], [-0.02, 0.4], [0.03, 0], [-0.02, -0.4], [-0.16, -0.78], [-0.3, -0.86]].map(([x, y]) => new THREE.Vector3(x, y, 0)));
   const limb = new THREE.Mesh(new THREE.TubeGeometry(curve, 30, 0.016, 8), new THREE.MeshStandardMaterial({ color: "#D92B5E", roughness: 0.4 }));
   limb.castShadow = true;
-  const string = new THREE.Mesh(new THREE.CylinderGeometry(0.003, 0.003, 1.72, 4), new THREE.MeshBasicMaterial({ color: "#ffffff" }));
-  string.position.x = -0.3;
+  const line = new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(-0.3, 0.86, 0), new THREE.Vector3(-0.3, 0, 0), new THREE.Vector3(-0.3, -0.86, 0)]);
+  const string = new THREE.Line(line, new THREE.LineBasicMaterial({ color: "#ffffff" }));
+  string.frustumCulled = false;
+  g.userData.string = line.attributes.position;
   g.add(limb, string);
   return g;
 }

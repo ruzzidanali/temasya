@@ -1,3 +1,5 @@
+import { driveOut, drawBow, javelinThrow, jumpFlightMove, jumpLanding, loose, nock } from "../src/game/three/moves";
+import { strideLength } from "../src/game/three/human";
 import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { NATIONS } from "../src/game/nations";
@@ -151,11 +153,17 @@ describe("scoring", () => {
 describe("athlete motion file", () => {
   const motion = JSON.parse(readFileSync("public/people/motion.json", "utf8"));
   it("has a full rotation for every bone in every frame", () => {
-    for (const clip of ["sprint", "jog", "walk", "idle"]) {
-      const { q, y } = motion.clips[clip];
-      expect(q).toHaveLength(motion.frames * motion.bones.length * 4);
-      expect(y).toHaveLength(motion.frames);
-      expect([...q, ...y].every(Number.isFinite)).toBe(true);
+    const size = motion.bones.length * 4 + 3;
+    for (const build of ["men", "women"]) {
+      const raw = readFileSync(`public/people/motion-${build}.bin`), data = new Int16Array(raw.buffer, raw.byteOffset, raw.length / 2);
+      const { gait, acts } = motion.sets[build];
+      expect(gait).toHaveLength(4);
+      const ends = [...gait.map((g: { at: number }) => g.at + motion.frames), ...Object.values(acts as Record<string, { at: number; frames: number }>).map((a) => a.at + a.frames)];
+      expect(data.length).toBe(Math.max(...ends) * size);
+      for (let f = 0; f < data.length / size; f++) for (let b = 0; b < motion.bones.length; b++) {
+        const o = f * size + b * 4;
+        expect(Math.abs(Math.hypot(data[o], data[o + 1], data[o + 2], data[o + 3]) / 32767 - 1)).toBeLessThan(0.001);
+      }
     }
   });
 });
@@ -174,5 +182,34 @@ describe("people", () => {
       for (const [name, face] of Object.entries<{ hair: boolean }>(cast[build].faces))
         for (const kind of ["", "-n", ...(face.hair ? ["-hair"] : [])])
           for (const size of ["", "-s"]) expect(existsSync(`public/people/${name}${kind}${size}.webp`), name + kind + size).toBe(true);
+  });
+});
+
+describe("movement", () => {
+  const all = { driveOut, jumpFlightMove, jumpLanding, javelinThrow, nock, drawBow, loose };
+  it.each(Object.entries(all))("%s flows without jumps", (_, m) => {
+    let before = m(0);
+    for (let t = 0; t <= 2; t += 0.005) {
+      const now = m(t);
+      for (const k of Object.keys(now) as (keyof typeof now)[]) {
+        expect(Number.isFinite(now[k])).toBe(true);
+        // No joint turns faster than a javelin thrower's elbow
+        expect(Math.abs(now[k] - before[k])).toBeLessThan(0.16);
+      }
+      before = now;
+    }
+  });
+  it("lengthens the stride with speed, at a believable step rate", () => {
+    let last = 0;
+    for (let v = 0.5; v <= 12.5; v += 0.5) {
+      const s = strideLength(v);
+      expect(s).toBeGreaterThan(last);
+      last = s;
+    }
+    const steps = (v: number) => (2 * v) / strideLength(v);
+    expect(steps(1.5)).toBeGreaterThan(1.7);
+    expect(steps(1.5)).toBeLessThan(2.4);
+    expect(steps(11)).toBeGreaterThan(4.3);
+    expect(steps(11)).toBeLessThan(5.2);
   });
 });

@@ -1,40 +1,21 @@
 import * as THREE from "three";
 import type { Nation } from "../types";
-import { Human, humansReady, type Build, type Driver, type Gait } from "./human";
+import { Human, humansReady, strideLength, type ActName, type Build, type Driver, type Gait } from "./human";
+import type { Move } from "./moves";
+import { STAND, type Pose } from "./pose";
 import { canvasTexture } from "./stadium";
 
-/** Joint angles in radians. Positive swings a limb forward. Knees bend negative. */
-export interface Pose {
-  /* `out` spreads an arm sideways. For an arm raised overhead, negative values spread it. */
-  lean: number; twist: number; head: number; pitch: number; lift: number;
-  armR: number; armL: number; outR: number; outL: number; elbowR: number; elbowL: number;
-  thighR: number; thighL: number; kneeR: number; kneeL: number;
-}
-export const STAND: Pose = {
-  lean: 0, twist: 0, head: 0, pitch: 0, lift: 0,
-  armR: 0.05, armL: 0.05, outR: 0.12, outL: 0.12, elbowR: 0.25, elbowL: 0.25,
-  thighR: 0, thighL: 0, kneeR: 0, kneeL: 0,
-};
+export { STAND, type Pose };
 const pose = (p: Partial<Pose>): Pose => ({ ...STAND, ...p });
 
 export const POSES = {
-  marks: pose({ lean: -1.35, head: 0.5, armR: 1.35, armL: 1.35, elbowR: 0.1, elbowL: 0.1, outR: 0.18, outL: 0.18, thighR: 1.5, kneeR: -2.1, thighL: 0.45, kneeL: -1.95 }),
-  set: pose({ lean: -2.05, head: 1.15, armR: 2.05, armL: 2.05, elbowR: 0.05, elbowL: 0.05, outR: 0.18, outL: 0.18, thighR: 1.25, kneeR: -1.95, thighL: 0.45, kneeL: -1.5 }),
-  ready: pose({ lean: -0.3, thighR: 0.45, kneeR: -0.45, thighL: -0.35, kneeL: -0.2, armR: -0.4, armL: 0.5, elbowR: 1, elbowL: 1 }),
-  takeoff: pose({ lean: -0.05, thighR: 1.5, kneeR: -1.5, thighL: -0.45, kneeL: -0.1, armL: 2.2, armR: -0.6, elbowL: 0.5, elbowR: 0.7 }),
-  hang: pose({ lean: 0.18, head: -0.1, thighR: -0.15, kneeR: -0.9, thighL: -0.35, kneeL: -1.0, armR: 2.9, armL: 2.9, outR: -0.2, outL: -0.2, elbowR: 0.2, elbowL: 0.2 }),
-  pike: pose({ lean: -0.75, thighR: 1.45, kneeR: -0.15, thighL: 1.4, kneeL: -0.15, armR: 1.5, armL: 1.5, elbowR: 0.1, elbowL: 0.1 }),
-  sit: pose({ lean: -0.35, thighR: 1.55, kneeR: -0.5, thighL: 1.5, kneeL: -0.55, armR: 0.3, armL: 0.3, outR: 0.5, outL: 0.5 }),
-  javelinThrow: pose({ lean: -0.65, twist: 0.5, armR: 1.5, elbowR: 0.15, armL: -0.5, elbowL: 1.2, thighR: -0.6, kneeR: -0.5, thighL: 0.6, kneeL: -0.15 }),
-  bowRest: pose({ outL: 0.35, elbowL: 0.1, head: 0 }),
-  bowDraw: pose({ outL: 1.55, elbowL: 0, outR: 1.62, elbowR: 2.45, thighR: 0 }),
-  bowLoose: pose({ outL: 1.5, elbowL: 0, outR: 1.75, elbowR: 1.7 }),
-  cheer: pose({ armR: 2.9, armL: 2.9, outR: -0.4, outL: -0.4, elbowR: 0.25, elbowL: 0.25, head: 0.15, lean: 0.08 }),
+  marks: pose({ lean: -1.62, head: 0.55, armR: 1.68, armL: 1.68, elbowR: 0.1, elbowL: 0.1, outR: 0.18, outL: 0.18, thighR: 1.5, kneeR: -2.1, thighL: 0.45, kneeL: -1.95 }),
+  set: pose({ lean: -1.95, head: 0.95, armR: 2.03, armL: 2.03, elbowR: 0.03, elbowL: 0.03, outR: 0.16, outL: 0.16, thighR: 0.9, kneeR: -1.45, thighL: 0.35, kneeL: -1.3, toeR: 0.25, toeL: 0.5 }),
+  ready: pose({ lean: -0.22, head: 0.12, thighR: 0.42, kneeR: -0.32, thighL: -0.34, kneeL: -0.22, armR: -0.25, armL: 0.35, elbowR: 0.7, elbowL: 0.8 }),
   /** Starter: one arm straight up with the pistol. */
   starter: pose({ armR: 3.0, outR: -0.05, elbowR: 0.05 }),
   flagUp: pose({ armR: 2.9, outR: -0.1, elbowR: 0.15 }),
-  wave: pose({ armR: 2.8, outR: -0.35, elbowR: 0.5, head: 0.05 }),
-  spent: pose({ lean: -0.85, head: 0.2, armR: 1.0, armL: 1.0, elbowR: 0.35, elbowL: 0.35, thighR: 0.3, kneeR: -0.35, thighL: 0.3, kneeL: -0.35 }),
+spent: pose({ lean: -1.05, head: 0.45, armR: 0.78, armL: 0.78, elbowR: 0.12, elbowL: 0.12, outR: 0.06, outL: 0.06, thighR: 0.52, kneeR: -0.7, thighL: 0.5, kneeL: -0.68, spreadR: 0.1, spreadL: 0.1 }),
 } satisfies Record<string, Pose>;
 
 /** `phase` in radians, one full cycle being two steps. `k` is effort from 0 to 1. */
@@ -51,7 +32,7 @@ export function runPose(phase: number, k: number, lean = 0.12): Pose {
 
 /** Upper body while carrying the javelin overhead, then drawn back to throw. */
 export const CARRY: Partial<Pose> = { armR: 2.5, outR: -0.2, elbowR: 1.1 };
-export const DRAW_BACK: Partial<Pose> = { lean: 0.2, twist: -0.75, armR: -1.75, outR: 0.35, elbowR: 0.05, armL: 1.5, elbowL: 0.25, outL: 0.1 };
+export const DRAW_BACK: Partial<Pose> = { lean: 0.16, twist: -1.0, armR: 3.71, outR: -1.39, elbowR: 0.05, armL: 0.57, outL: 1.5, elbowL: 0.3, look: 0.8 };
 
 const pair = () => ({ r: new THREE.Quaternion(), l: new THREE.Quaternion() });
 
@@ -111,7 +92,14 @@ export class Athlete {
 
   /** The skinned model. Null when the model files could not load, and then the simple body below is shown. */
   private human: Human | null = null;
-  private gait: Gait = { legs: 0, arms: 0, phase: 0, speed: 0, idle: false, lean: 0 };
+  private gait: Gait = {
+    legs: 0, arms: 0, phase: 0, speed: 0, lean: 0, acts: [], moving: false, airborne: false, lift: 0, look: 0,
+    effort: 0, strain: 0, smile: 0, gripR: 0.45, gripL: 0.45,
+  };
+  /** Set from outside: 0 to 1. The face and breathing follow. */
+  mood = { effort: 0, strain: 0, smile: 0 };
+  /** How closed each hand is when it is not set by a clip. 1 holds something. */
+  grip = { R: 0.45, L: 0.45 };
   private driver: Driver = {
     body: new THREE.Quaternion(), torso: new THREE.Quaternion(), head: new THREE.Quaternion(),
     arm: pair(), elbow: pair(), thigh: pair(), knee: pair(), foot: pair(),
@@ -201,67 +189,109 @@ export class Athlete {
     return this.hands[side].getWorldPosition(out);
   }
 
-  /** Ease towards a pose. Higher `rate` snaps faster. Infinity sets it at once. */
+  /** Ease towards a pose. Higher `rate` snaps faster. Infinity sets it at once. Standing uses captured breathing. */
   to(target: Pose, dt: number, rate = 12) {
+    if (target === STAND) { this.play("idle", dt, rate === Infinity ? Infinity : Math.min(rate, 7)); return; }
+    this.clips(null, dt, rate);
+    this.blendTo(target, dt, rate);
+    this.gait.moving = false;
+    this.apply(dt);
+  }
+
+  /** Follow a timed technique. The feet grip the ground while the body moves over them. */
+  follow(m: Move, t: number, dt: number, rate = 38) {
+    this.clips(null, dt, rate);
+    this.blendTo(m(t), dt, rate);
+    this.gait.moving = true;
+    this.apply(dt);
+  }
+
+  /** Show a captured clip, easing in from whatever was happening. Clips loop. */
+  play(name: ActName, dt: number, rate = 6, from = this.clock) {
+    this.clips(name, dt, rate, from);
+    this.blendTo(STAND, dt, rate);
+    this.gait.moving = false;
+    this.apply(dt);
+  }
+
+  private blendTo(target: Pose, dt: number, rate: number) {
     const k = rate === Infinity ? 1 : 1 - Math.exp(-dt * rate);
     for (const key of KEYS) this.cur[key] += (target[key] - this.cur[key]) * k;
     const g = this.gait;
-    this.clock += dt;
-    const idle = target === STAND;
-    if (g.idle !== idle && g.legs < 0.05) g.idle = idle;
-    // The idle clip stands very wide, so the legs only take part of it
-    const want = idle && g.idle ? 1 : 0;
-    g.legs += (want * 0.35 - g.legs) * k;
-    g.arms += (want * 0.75 - g.arms) * k;
-    if (g.idle) g.phase = this.clock * 2.5;
+    g.legs -= g.legs * k;
+    g.arms -= g.arms * k;
     g.lean *= 1 - k;
-    this.apply();
   }
 
-  /** Advance and show a run at `v` metres per second. */
+  private clips(name: ActName | null, dt: number, rate: number, from = 0) {
+    const g = this.gait, k = rate === Infinity ? 1 : 1 - Math.exp(-dt * rate);
+    if (name && !g.acts.some((a) => a.name === name)) g.acts.push({ name, t: name === "idle" || name === "loose" ? from : 0, w: 0 });
+    for (const a of g.acts) { a.t += dt; a.w += ((a.name === name ? 1 : 0) - a.w) * k; }
+    g.acts = g.acts.filter((a) => a.name === name || a.w > 0.01);
+  }
+
+  /** Folds the legs of a crouch until the fingertips of this particular body reach the track. */
+  touchDown(base: Pose): Pose {
+    let lo = 0, hi = 1.5, p = base;
+    const at = new THREE.Vector3();
+    for (let i = 0; i < 9; i++) {
+      const k = (lo + hi) / 2;
+      p = { ...base, lean: base.lean - k * 0.4, armR: base.armR + k * 0.4, armL: base.armL + k * 0.4, head: base.head + k * 0.2, thighR: base.thighR + k * 0.5, kneeR: Math.max(-2.5, base.kneeR - k), thighL: base.thighL + k * 0.5, kneeL: Math.max(-2.4, base.kneeL - k) };
+      this.to(p, 1, Infinity);
+      if (this.hand("R", at).y > 0.13) lo = k; else hi = k;
+    }
+    return p;
+  }
+
+  /** Advance and show a run at `v` metres per second. `lean` above 0.12 is the drive out of the start. */
   run(v: number, dt: number, lean?: number, upper?: Partial<Pose>) {
-    const k = Math.min(1, v / 10);
-    const stride = 0.9 + 1.5 * k;
-    this.phase += (v / stride) * Math.PI * dt;
-    if (v < 0.3) { this.to(upper ? { ...STAND, ...upper } : STAND, dt, 10); return; }
-    const ease = 1 - Math.exp(-dt * (upper ? 16 : 26));
-    const target: Pose = { ...runPose(this.phase, k, lean), ...upper };
+    if (v < 0.25) {
+      if (upper) this.to({ ...STAND, ...upper }, dt, 10); else this.to(STAND, dt, 7);
+      return;
+    }
+    // Accelerating strides are short but as powerful as full speed
+    const push = Math.max(0, Math.min(1, ((lean ?? 0.12) - 0.14) / 0.45));
+    this.phase += ((v / (strideLength(v) * (1 + 0.1 * push))) * Math.PI * 2) * dt;
+    const k = Math.min(1, v / 10), ease = 1 - Math.exp(-dt * (upper ? 15 : 26));
+    const target: Pose = { ...runPose(this.phase + 2, k, lean), ...upper };
     for (const key of KEYS) this.cur[key] += (target[key] - this.cur[key]) * ease;
-    const g = this.gait, blend = 1 - Math.exp(-dt * 11);
-    g.idle = false;
+    const g = this.gait, blend = 1 - Math.exp(-dt * 13);
+    this.clips(null, dt, 9);
+    g.moving = true;
     g.phase = this.phase;
-    g.speed = v;
+    g.speed = v + Math.max(0, 8.5 - v) * 0.75 * push;
     g.legs += (1 - g.legs) * blend;
     g.arms += ((upper ? 0 : 1) - g.arms) * blend;
     g.lean += (Math.max(0, (lean ?? 0.12) - 0.12) - g.lean) * blend;
-    this.apply();
+    this.apply(dt);
   }
 
-  private apply() {
+  private apply(dt = 0) {
     const p = this.cur, j = this.j;
-    this.torso.rotation.set(0, p.twist, p.lean, "YZX");
+    this.clock += dt;
+    this.torso.rotation.set(p.side, p.twist, p.lean, "YZX");
     this.headJ.rotation.z = p.head;
     j.armR.rotation.set(-p.outR, 0, p.armR, "XZY");
     j.armL.rotation.set(p.outL, 0, p.armL, "XZY");
     j.elbowR.rotation.z = p.elbowR;
     j.elbowL.rotation.z = p.elbowL;
-    j.thighR.rotation.z = p.thighR;
-    j.thighL.rotation.z = p.thighL;
+    j.thighR.rotation.set(-p.spreadR, 0, p.thighR, "XZY");
+    j.thighL.rotation.set(p.spreadL, 0, p.thighL, "XZY");
     j.kneeR.rotation.z = p.kneeR;
     j.kneeL.rotation.z = p.kneeL;
     // Keep soles roughly level, limited by the ankle
     const clamp = (v: number) => Math.max(-0.7, Math.min(0.5, v));
-    j.footR.rotation.z = clamp(-(p.thighR + p.kneeR));
-    j.footL.rotation.z = clamp(-(p.thighL + p.kneeL));
+    j.footR.rotation.z = clamp(-(p.thighR + p.kneeR)) - p.toeR;
+    j.footL.rotation.z = clamp(-(p.thighL + p.kneeL)) - p.toeL;
     const reach = (t: number, k: number) => THIGH * Math.cos(t) + SHIN * Math.cos(t + k);
     const stand = Math.max(reach(p.thighR, p.kneeR), reach(p.thighL, p.kneeL)) + ANKLE + 0.03;
-    this.body.rotation.z = p.pitch;
+    this.body.rotation.set(0, p.hips, p.pitch, "YZX");
     this.body.position.y = this.airborne ? 0.95 : Math.max(0.2, stand) + p.lift;
-    if (this.human) this.drive(p.lift);
+    if (this.human) this.drive(dt);
   }
 
-  private drive(lift: number) {
-    const d = this.driver, j = this.j;
+  private drive(dt: number) {
+    const d = this.driver, j = this.j, g = this.gait, m = this.mood, k = Math.min(1, dt * 3);
     d.body.copy(this.body.quaternion);
     d.torso.copy(d.body).multiply(this.torso.quaternion);
     d.head.copy(d.torso).multiply(this.headJ.quaternion);
@@ -272,7 +302,17 @@ export class Athlete {
       d.knee[s].copy(d.thigh[s]).multiply(j["knee" + S].quaternion);
       d.foot[s].copy(d.knee[s]).multiply(j["foot" + S].quaternion);
     }
-    this.human!.update(d, this.gait, this.airborne, lift);
+    g.airborne = this.airborne;
+    g.lift = this.cur.lift;
+    g.look = this.cur.look;
+    g.effort += (m.effort - g.effort) * (m.effort > g.effort ? k : k * 0.15);
+    g.strain = m.strain;
+    g.smile = m.smile;
+    // Hands relax while a clip plays, and stay loosely curled in a run
+    const clip = Math.min(1, g.acts.reduce((s, a) => s + a.w, 0));
+    g.gripR = this.grip.R + (Math.min(this.grip.R, 0.3) - this.grip.R) * (this.grip.R > 0.8 ? 0 : clip);
+    g.gripL = this.grip.L + (Math.min(this.grip.L, 0.3) - this.grip.L) * (this.grip.L > 0.8 ? 0 : clip);
+    this.human!.update(d, g, dt, this.root);
   }
 
   wearMedal(color: string) {

@@ -46,6 +46,7 @@ export class Official {
 
   update(dt: number) {
     this.t += dt;
+    this.person.grip.R = 0.9;
     this.person.to(this.up ? (this.cloth ? POSES.flagUp : POSES.starter) : STAND, dt, 8);
     this.person.hand("R", this.hand);
     this.prop.position.copy(this.hand);

@@ -194,6 +194,10 @@ export class Stage {
       this.applyFov();
     }
     this.camera.lookAt(this.look);
+    // The slight drift of a camera on someone's shoulder
+    const s = this.time, hand = 0.0011;
+    this.camera.rotateX((Math.sin(s * 1.7) + Math.sin(s * 3.1 + 1) * 0.5) * hand);
+    this.camera.rotateY((Math.sin(s * 1.3 + 2) + Math.sin(s * 2.7) * 0.5) * hand);
     if (!this.indoors) this.stadium.update(this.time, this.excitement, this.wind, this.camera);
     if (this.raining) this.rain.update(this.time, this.camera.position);
     this.bursts = this.bursts.filter((b) => b.update(dt) || (b.dispose(), false));
@@ -226,23 +230,34 @@ class Burst {
   private age = 0;
   private o = new THREE.Object3D();
   constructor(at: THREE.Vector3, colors: string[], n: number, private kind: "sand" | "confetti") {
-    const geo = kind === "sand" ? new THREE.IcosahedronGeometry(0.028, 0) : new THREE.PlaneGeometry(0.09, 0.05);
+    // Sand is fine, so it takes many grains to read as a spray
+    if (kind === "sand") n *= 9;
+    const geo = kind === "sand" ? new THREE.TetrahedronGeometry(0.0105) : new THREE.PlaneGeometry(0.09, 0.05);
     this.mesh = new THREE.InstancedMesh(geo, new THREE.MeshLambertMaterial({ side: THREE.DoubleSide }), n);
     this.mesh.frustumCulled = false;
     const c = new THREE.Color(), r = () => Math.random() - 0.5;
     this.p = Array.from({ length: n }, (_, i) => {
       this.mesh.setColorAt(i, c.set(colors[i % colors.length]));
       return kind === "sand"
-        ? { pos: at.clone().add(new THREE.Vector3(r() * 0.5, 0, r() * 0.5)), vel: new THREE.Vector3(1.2 + r() * 3, 1 + Math.random() * 3, r() * 3), rot: new THREE.Vector3() }
+        ? this.grain(at)
         : { pos: at.clone().add(new THREE.Vector3(r() * 9, Math.random() * 5, r() * 5)), vel: new THREE.Vector3(r(), -0.6 - Math.random(), r()), rot: new THREE.Vector3(r() * 9, r() * 9, r() * 9) };
     });
     this.update(0);
+  }
+  /** A low sheet thrown forward, with a few grains flung high. */
+  private grain(at: THREE.Vector3) {
+    const side = (Math.random() - 0.5) * 2, high = Math.random() ** 3, push = Math.random();
+    return {
+      pos: at.clone().add(new THREE.Vector3((Math.random() - 0.5) * 0.35, 0, side * 0.24)),
+      vel: new THREE.Vector3(0.3 + push * 3.4 * (1 - Math.abs(side) * 0.5), 0.5 + push * 1.5 + high * 2.6, side * (0.6 + push * 1.7) + (Math.random() - 0.5) * 0.5), rot: new THREE.Vector3(),
+    };
   }
   update(dt: number) {
     this.age += dt;
     const g = this.kind === "sand" ? 9.8 : 0.1;
     this.p.forEach((q, i) => {
       q.vel.y -= g * dt;
+      if (this.kind === "sand") q.vel.multiplyScalar(1 - 0.9 * dt);
       q.pos.addScaledVector(q.vel, dt);
       if (q.pos.y < 0.03) { q.pos.y = 0.03; q.vel.set(0, 0, 0); q.rot.set(0, 0, 0); }
       this.o.position.copy(q.pos);
