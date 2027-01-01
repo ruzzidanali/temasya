@@ -4,7 +4,7 @@ A 3D multi-sport games in the browser. Pick a country, compete in four events ag
 
 Events: 100 metres, long jump, javelin, archery.
 
-Built with Next.js, TypeScript, Tailwind CSS, GSAP and three.js. There is no backend, no environment variables, and no image, model or sound files: the stadium, athletes and audio are all generated in code.
+Built with Next.js, TypeScript, Tailwind CSS, GSAP and three.js. There is no backend and there are no environment variables. The stadium, kits and audio are generated in code. The athletes' bodies and running clips are free models (see Credits).
 
 ## Run it
 
@@ -33,6 +33,14 @@ Esc pauses.
 | `src/game/rivals.ts` | How good the AI is at each level. Change `RANGE` and `SPREAD` to tune difficulty |
 | `src/game/nations.ts` | Countries and kit colours |
 | `src/game/three/` | Stadium, athlete rig and poses, camera, and one controller for each event |
+| `src/game/three/human.ts` | The athletes: loads the models, applies poses, and draws kits, bibs, shoes and hair |
+| `public/models/` | Athlete models (full and phone versions) and running clips |
 | `src/components/` | Menus, HUD and touch controls |
 
 Progress and personal bests are saved in the browser with localStorage.
+
+If the model files can't load, the game still runs with simple built-in athletes.
+
+## Credits
+
+Athlete models and animations are from [Quaternius](https://quaternius.com): Universal Base Characters and Universal Animation Library, both CC0 1.0. They were compressed and converted for this project.

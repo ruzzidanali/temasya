@@ -1,3 +1,4 @@
+import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import * as P from "../src/game/physics";
 import { archeryArrows, fieldMarks, sprintTimes } from "../src/game/rivals";
@@ -143,5 +144,17 @@ describe("scoring", () => {
     expect(formatMark("sprint", 9.9)).toBe("9.90 s");
     expect(formatMark("longjump", null)).toBe("No mark");
     expect(formatMark("archery", 57)).toBe("57");
+  });
+});
+
+describe("athlete motion file", () => {
+  const motion = JSON.parse(readFileSync("public/models/motion.json", "utf8"));
+  it("has a full rotation for every bone in every frame", () => {
+    for (const clip of ["sprint", "jog", "walk", "idle"]) {
+      const { q, y } = motion.clips[clip];
+      expect(q).toHaveLength(motion.frames * motion.bones.length * 4);
+      expect(y).toHaveLength(motion.frames);
+      expect([...q, ...y].every(Number.isFinite)).toBe(true);
+    }
   });
 });

@@ -1,5 +1,6 @@
 import type { Action, Difficulty, EventResult, Hud, ResultRow } from "../types";
 import type { Rng } from "../rng";
+import type { Build } from "./human";
 import type { Stage } from "./stage";
 
 export interface Setup {
@@ -8,6 +9,9 @@ export interface Setup {
   field: string[];
   difficulty: Difficulty;
   rng: Rng;
+  build: Build;
+  /** Gives each nation's athlete the same face, hair and skin for a whole Games. */
+  looks(code: string): Rng;
   hud(patch: Partial<Hud>, now?: boolean): void;
   done(result: EventResult): void;
 }

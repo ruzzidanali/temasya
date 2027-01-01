@@ -38,7 +38,7 @@ abstract class RunUpEvent implements EventControl {
   protected abstract readonly verb: string;
 
   constructor(protected s: Setup, event: "longjump" | "javelin") {
-    this.player = new Athlete(nation(s.field[0]), s.rng);
+    this.player = new Athlete(nation(s.field[0]), s.looks(s.field[0]), s.build);
     s.stage.scene.add(this.player.root);
     this.rivals = fieldMarks(s.rng, event, s.field.length - 1, ROUNDS, s.difficulty);
   }

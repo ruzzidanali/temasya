@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import type { Nation } from "../types";
+import { Human, humansReady, type Build, type Driver, type Gait } from "./human";
 import { canvasTexture } from "./stadium";
 
 /** Joint angles in radians. Positive swings a limb forward. Knees bend negative. */
@@ -18,7 +19,7 @@ const pose = (p: Partial<Pose>): Pose => ({ ...STAND, ...p });
 
 export const POSES = {
   marks: pose({ lean: -1.35, head: 0.5, armR: 1.35, armL: 1.35, elbowR: 0.1, elbowL: 0.1, outR: 0.18, outL: 0.18, thighR: 1.5, kneeR: -2.1, thighL: 0.45, kneeL: -1.95 }),
-  set: pose({ lean: -1.84, head: 0.6, armR: 1.84, armL: 1.84, elbowR: 0.05, elbowL: 0.05, outR: 0.18, outL: 0.18, thighR: 0.95, kneeR: -1.5, thighL: 0.25, kneeL: -1.2 }),
+  set: pose({ lean: -2.05, head: 1.15, armR: 2.05, armL: 2.05, elbowR: 0.05, elbowL: 0.05, outR: 0.18, outL: 0.18, thighR: 1.25, kneeR: -1.95, thighL: 0.45, kneeL: -1.5 }),
   ready: pose({ lean: -0.3, thighR: 0.45, kneeR: -0.45, thighL: -0.35, kneeL: -0.2, armR: -0.4, armL: 0.5, elbowR: 1, elbowL: 1 }),
   takeoff: pose({ lean: -0.05, thighR: 1.5, kneeR: -1.5, thighL: -0.45, kneeL: -0.1, armL: 2.2, armR: -0.6, elbowL: 0.5, elbowR: 0.7 }),
   hang: pose({ lean: 0.18, head: -0.1, thighR: -0.15, kneeR: -0.9, thighL: -0.35, kneeL: -1.0, armR: 2.9, armL: 2.9, outR: -0.2, outL: -0.2, elbowR: 0.2, elbowL: 0.2 }),
@@ -48,6 +49,8 @@ export function runPose(phase: number, k: number, lean = 0.12): Pose {
 /** Upper body while carrying the javelin overhead, then drawn back to throw. */
 export const CARRY: Partial<Pose> = { armR: 2.5, outR: -0.2, elbowR: 1.1 };
 export const DRAW_BACK: Partial<Pose> = { lean: 0.2, twist: -0.75, armR: -1.75, outR: 0.35, elbowR: 0.05, armL: 1.5, elbowL: 0.25, outL: 0.1 };
+
+const pair = () => ({ r: new THREE.Quaternion(), l: new THREE.Quaternion() });
 
 const THIGH = 0.45, SHIN = 0.45, ANKLE = 0.08;
 const KEYS = Object.keys(STAND) as (keyof Pose)[];
@@ -103,7 +106,16 @@ export class Athlete {
   /** Extra height for flight. While true, feet are not snapped to the ground. */
   airborne = false;
 
-  constructor(public nation: Nation, rand: () => number) {
+  /** The skinned model. Null when the model files could not load, and then the simple body below is shown. */
+  private human: Human | null = null;
+  private gait: Gait = { legs: 0, arms: 0, phase: 0, speed: 0, idle: false, lean: 0 };
+  private driver: Driver = {
+    body: new THREE.Quaternion(), torso: new THREE.Quaternion(), head: new THREE.Quaternion(),
+    arm: pair(), elbow: pair(), thigh: pair(), knee: pair(), foot: pair(),
+  };
+  private clock = Math.random() * 3;
+
+  constructor(public nation: Nation, rand: () => number, build: Build = "men") {
     const g = geos();
     const mat = (c: string, r = 0.65) => new THREE.MeshStandardMaterial({ color: c, roughness: r });
     const skin = mat(SKIN[Math.floor(rand() * SKIN.length)], 0.55);
@@ -171,6 +183,13 @@ export class Athlete {
       mesh(g.shoe, trim, shoe, 0.045, -0.035);
     }
     this.hands = hands as Record<"R" | "L", THREE.Object3D>;
+    if (humansReady()) {
+      // Keep the joints to drive the model, and drop the simple body
+      this.release(this.body);
+      this.human = new Human(build, nation, rand);
+      this.hands = this.human.grips;
+      this.root.add(this.human.group);
+    }
     this.apply();
   }
 
@@ -183,6 +202,15 @@ export class Athlete {
   to(target: Pose, dt: number, rate = 12) {
     const k = rate === Infinity ? 1 : 1 - Math.exp(-dt * rate);
     for (const key of KEYS) this.cur[key] += (target[key] - this.cur[key]) * k;
+    const g = this.gait;
+    this.clock += dt;
+    const idle = target === STAND;
+    if (g.idle !== idle && g.legs < 0.05) g.idle = idle;
+    const want = idle && g.idle ? 1 : 0;
+    g.legs += (want - g.legs) * k;
+    g.arms += (want - g.arms) * k;
+    if (g.idle) g.phase = this.clock * 2.5;
+    g.lean *= 1 - k;
     this.apply();
   }
 
@@ -191,7 +219,18 @@ export class Athlete {
     const k = Math.min(1, v / 10);
     const stride = 0.9 + 1.5 * k;
     this.phase += (v / stride) * Math.PI * dt;
-    this.to({ ...(v < 0.3 ? STAND : runPose(this.phase, k, lean)), ...upper }, dt, upper ? 16 : 26);
+    if (v < 0.3) { this.to(upper ? { ...STAND, ...upper } : STAND, dt, 10); return; }
+    const ease = 1 - Math.exp(-dt * (upper ? 16 : 26));
+    const target: Pose = { ...runPose(this.phase, k, lean), ...upper };
+    for (const key of KEYS) this.cur[key] += (target[key] - this.cur[key]) * ease;
+    const g = this.gait, blend = 1 - Math.exp(-dt * 11);
+    g.idle = false;
+    g.phase = this.phase;
+    g.speed = v;
+    g.legs += (1 - g.legs) * blend;
+    g.arms += ((upper ? 0 : 1) - g.arms) * blend;
+    g.lean += (Math.max(0, (lean ?? 0.12) - 0.12) - g.lean) * blend;
+    this.apply();
   }
 
   private apply() {
@@ -214,13 +253,47 @@ export class Athlete {
     const stand = Math.max(reach(p.thighR, p.kneeR), reach(p.thighL, p.kneeL)) + ANKLE + 0.03;
     this.body.rotation.z = p.pitch;
     this.body.position.y = this.airborne ? 0.95 : Math.max(0.2, stand) + p.lift;
+    if (this.human) this.drive(p.lift);
+  }
+
+  private drive(lift: number) {
+    const d = this.driver, j = this.j;
+    d.body.copy(this.body.quaternion);
+    d.torso.copy(d.body).multiply(this.torso.quaternion);
+    d.head.copy(d.torso).multiply(this.headJ.quaternion);
+    for (const [s, S] of [["r", "R"], ["l", "L"]] as const) {
+      d.arm[s].copy(d.torso).multiply(j["arm" + S].quaternion);
+      d.elbow[s].copy(d.arm[s]).multiply(j["elbow" + S].quaternion);
+      d.thigh[s].copy(d.body).multiply(j["thigh" + S].quaternion);
+      d.knee[s].copy(d.thigh[s]).multiply(j["knee" + S].quaternion);
+      d.foot[s].copy(d.knee[s]).multiply(j["foot" + S].quaternion);
+    }
+    this.human!.update(d, this.gait, this.airborne, lift);
+  }
+
+  wearMedal(color: string) {
+    const medal = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.045, 0.045, 0.012, 28).rotateZ(Math.PI / 2),
+      new THREE.MeshStandardMaterial({ color, metalness: 0.5, roughness: 0.3 }),
+    );
+    if (this.human) this.human.wearMedal(medal);
+    else { medal.position.set(0.15, 1.38, 0); this.root.add(medal); }
   }
 
   dispose() {
     this.root.removeFromParent();
-    this.root.traverse((o) => {
+    this.human?.dispose();
+    this.release(this.root);
+  }
+
+  private release(from: THREE.Object3D) {
+    const gone: THREE.Object3D[] = [];
+    from.traverse((o) => {
+      if ((o as THREE.SkinnedMesh).isSkinnedMesh) return;
+      if ((o as THREE.Mesh).isMesh) gone.push(o);
       const m = (o as THREE.Mesh).material as THREE.MeshStandardMaterial | undefined;
       if (m) { m.map?.dispose(); m.dispose(); }
     });
+    gone.forEach((o) => o.removeFromParent());
   }
 }

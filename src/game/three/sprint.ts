@@ -35,7 +35,7 @@ export class Sprint implements EventControl {
 
   constructor(private s: Setup) {
     s.stage.scene.add(this.marker);
-    this.athletes = s.field.map((c) => new Athlete(nation(c), s.rng));
+    this.athletes = s.field.map((c) => new Athlete(nation(c), s.looks(c), s.build));
     const others = [4, 2, 5, 1, 6, 0, 7];
     this.lanes = [PLAYER_LANE, ...others];
     this.athletes.forEach((a) => s.stage.scene.add(a.root));

@@ -6,6 +6,7 @@ import { sound } from "@/game/audio";
 import { EVENTS, eventInfo } from "@/game/events";
 import { NATIONS, nation } from "@/game/nations";
 import { formatMark, medalTable } from "@/game/scoring";
+import type { Build } from "@/game/three/human";
 import type { Game } from "@/game/three/game";
 import type { Action, Difficulty, EventId, EventResult, Hud } from "@/game/types";
 import { HudView } from "./HudView";
@@ -43,6 +44,7 @@ export function App() {
   const [bests, setBests] = useState<Bests>({});
   const [pick, setPick] = useState("MAS");
   const [level, setLevel] = useState<Difficulty>("medium");
+  const [build, setBuild] = useState<Build>("men");
   const [paused, setPaused] = useState(false);
   const [muted, setMuted] = useState(false);
 
@@ -58,8 +60,11 @@ export function App() {
     (async () => {
       try {
         // Canvas textures need the display font before they are drawn
+        const small = Math.min(window.innerWidth, window.innerHeight) < 600;
         const [{ Game }] = await Promise.all([
           import("@/game/three/game"),
+          // If the models fail to load, the game falls back to its simple athletes
+          import("@/game/three/human").then((m) => m.loadHumans(small)).catch((e) => console.warn("Using simple athletes:", e)),
           document.fonts.load('900 40px "Anybody Variable"').catch(() => []),
         ]);
         if (dead || !canvas.current) return;
@@ -93,6 +98,7 @@ export function App() {
     (document.activeElement as HTMLElement | null)?.blur();
     setPaused(false);
     setScreen({ at: "play", event });
+    game.current.setCast(games.build ?? "men", games.seed);
     game.current.startEvent(event, games.field, games.difficulty, Math.floor(Math.random() * 1e9));
   }, [games]);
 
@@ -104,6 +110,7 @@ export function App() {
 
   const toSchedule = useCallback(() => {
     setPaused(false);
+    if (games) game.current?.setCast(games.build ?? "men", games.seed);
     game.current?.showcase(games?.player);
     setScreen({ at: "schedule" });
   }, [games]);
@@ -152,12 +159,21 @@ export function App() {
       {screen.at === "country" && (
         <Panel key="country" title="Choose your country"
           footer={<Button onClick={() => {
-            const g = newGames(pick, level);
+            const g = newGames(pick, level, build);
             setGames(g);
             saveGames(g);
+            game.current?.setCast(build, g.seed);
             game.current?.showcase(pick);
             setScreen({ at: "schedule" });
           }}>Enter the Games</Button>}>
+          <div role="radiogroup" aria-label="Events" className="mb-3 grid grid-cols-2 gap-2 px-4">
+            {(["men", "women"] as const).map((b) => (
+              <button key={b} type="button" role="radio" aria-checked={build === b} onClick={() => setBuild(b)}
+                className="min-h-11 bg-mist font-display font-extrabold aria-checked:bg-hibiscus aria-checked:text-white">
+                {b === "men" ? "Men's events" : "Women's events"}
+              </button>
+            ))}
+          </div>
           <div role="radiogroup" aria-label="Country" className="grid grid-cols-1 bg-hibiscus text-white">
             {NATIONS.map((n) => (
               <button key={n.code} type="button" role="radio" aria-checked={pick === n.code} onClick={() => setPick(n.code)}
@@ -272,6 +288,7 @@ export function App() {
 
   function closing() {
     if (!games) return;
+    game.current?.setCast(games.build ?? "men", games.seed);
     const rows = medalTable(games.field, games.results).map((r) => ({ code: r.code, mark: r.gold + r.silver + r.bronze || null }));
     game.current?.ceremony(rows, games.player, "Top nation");
     setScreen({ at: "closing" });

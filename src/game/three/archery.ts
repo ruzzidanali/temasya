@@ -38,7 +38,7 @@ export class Archery implements EventControl {
   private hand = new THREE.Vector3();
 
   constructor(private s: Setup) {
-    this.player = new Athlete(nation(s.field[0]), s.rng);
+    this.player = new Athlete(nation(s.field[0]), s.looks(s.field[0]), s.build);
     this.player.root.position.set(A.archer, 0, A.z);
     this.player.root.rotation.y = -Math.PI / 2;
     this.rivals = archeryArrows(s.rng, s.field.length - 1, ARROWS, s.difficulty);

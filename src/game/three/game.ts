@@ -6,6 +6,7 @@ import type { Action, Difficulty, EventId, EventResult, Hud, ResultRow } from ".
 import { Archery } from "./archery";
 import { Athlete, POSES } from "./athlete";
 import type { EventControl } from "./control";
+import type { Build } from "./human";
 import { Javelin, LongJump } from "./field";
 import { laneZ, PODIUM } from "./layout";
 import { Sprint } from "./sprint";
@@ -24,6 +25,8 @@ export class Game {
   private raf = 0;
   private prev = 0;
   paused = false;
+  /** Whose athletes to show, and the seed for their looks. */
+  private cast: { build: Build; seed: number } = { build: "men", seed: 1 };
 
   constructor(canvas: HTMLCanvasElement, private onHud: (h: Hud | null) => void, private onDone: (r: EventResult) => void) {
     this.stage = new Stage(canvas);
@@ -44,6 +47,14 @@ export class Game {
     this.stage.update(dt);
     sound.setCrowd(this.stage.excitement);
   }
+
+  setCast(build: Build, seed: number) { this.cast = { build, seed }; }
+
+  private looks = (code: string) => {
+    let h = this.cast.seed;
+    for (const c of code) h = Math.imul(h ^ c.charCodeAt(0), 16777619);
+    return makeRng(h);
+  };
 
   private clear() {
     this.control?.dispose();
@@ -69,7 +80,7 @@ export class Game {
     const lanes = [3, 4, 2, 5, 1, 6, 0, 7];
     const pace = codes.map((_, i) => 9.1 - i * 0.055 + rng() * 0.05);
     this.extras = codes.map((c, i) => {
-      const a = new Athlete(nation(c), rng);
+      const a = new Athlete(nation(c), lead ? this.looks(c) : rng, lead ? this.cast.build : i % 2 ? "women" : "men");
       a.phase = rng() * 6;
       a.root.position.z = laneZ(lanes[i]);
       stage.scene.add(a.root);
@@ -111,7 +122,7 @@ export class Game {
       toLine: null, wind: null, tries: [], triesTotal: 0, standings: null,
     };
     this.control = new CONTROLS[id]({
-      stage: this.stage, field, difficulty, rng: makeRng(seed),
+      stage: this.stage, field, difficulty, rng: makeRng(seed), build: this.cast.build, looks: this.looks,
       hud: (patch, now) => this.patch(patch, now),
       done: (r) => this.onDone(r),
     });
@@ -130,20 +141,14 @@ export class Game {
   ceremony(rows: ResultRow[], player: string, title = "Gold medal") {
     this.clear();
     const { stage } = this;
-    const rng = makeRng(rows.length + 3);
     const spots = [[0, 1.0], [-1.7, 0.7], [1.7, 0.45]];
     const top = rows.slice(0, 3).filter((r) => r.mark !== null);
     stage.stadium.podium.visible = true;
     top.forEach((r, i) => {
-      const a = new Athlete(nation(r.code), rng);
+      const a = new Athlete(nation(r.code), this.looks(r.code), this.cast.build);
       a.root.position.set(PODIUM.x + spots[i][0], spots[i][1], PODIUM.z);
       a.root.rotation.y = -Math.PI / 2;
-      const medal = new THREE.Mesh(
-        new THREE.CylinderGeometry(0.055, 0.055, 0.015, 24).rotateZ(Math.PI / 2),
-        new THREE.MeshStandardMaterial({ color: ["#F4B400", "#C9CED8", "#C07A3E"][i], metalness: 0.5, roughness: 0.3 }),
-      );
-      medal.position.set(0.15, 1.38, 0);
-      a.root.add(medal);
+      a.wearMedal(["#F4B400", "#C9CED8", "#C07A3E"][i]);
       stage.scene.add(a.root);
       this.extras.push(a);
     });
